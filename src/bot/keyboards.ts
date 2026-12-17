@@ -73,6 +73,19 @@ export function addressListKb(addresses: SavedAddress[], lang: 'uk' | 'ru' = 'uk
 }
 
 /**
+ * §8.3: парсинг callback-а назви адреси `lbl:<id>:<kind>` → { id, kind }.
+ * Витягнуто в чисту функцію ради регресійного тесту (баг: хибний
+ * деструкторинг `[, , idStr, kind]` давав id=NaN і мовчазну відмову).
+ */
+export function parseLabelCallback(data: string): { id: number; kind: string } | null {
+  const parts = data.split(':');
+  if (parts.length !== 3 || parts[0] !== 'lbl') return null;
+  const id = Number(parts[1]);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  return { id, kind: parts[2]! };
+}
+
+/**
  * §8.3: назви після збереження адреси. Рядки `[📤 Сусідам][🏠 У чат будинку]`
  * і `[🖨 Оголошення для під'їзду]` — етапи 7/10 (share), поки відкладені.
  * RU-назви кнопок — ТЗ §12 (Дом/Родители/Работа/Дача/Своё название).

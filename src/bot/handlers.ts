@@ -89,6 +89,7 @@ import {
   mainMenu,
   moreKb,
   notFoundKb,
+  parseLabelCallback,
   pickKb,
   queueGridKb,
   quietKb,
@@ -1385,8 +1386,9 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
 
     // §8.3: назва збереженої адреси.
     if (data.startsWith('lbl:')) {
-      const [, , idStr, kind] = data.split(':');
-      const id = Number(idStr);
+      const parsed = parseLabelCallback(data);
+      if (!parsed) return answer();
+      const { id, kind } = parsed;
       const addresses = await listUserAddresses(pool, userId);
       const a = addresses.find((x) => x.id === id);
       if (!a) return answer();
