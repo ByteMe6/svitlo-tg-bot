@@ -1,0 +1,11 @@
+node_modules
+dist
+.venv
+.git
+.env
+.env.example
+*.log
+TZ.md
+PLAN.md
+README.md
+docker-compose.yml

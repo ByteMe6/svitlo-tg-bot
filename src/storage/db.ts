@@ -1,0 +1,154 @@
+import { Pool, type PoolClient } from 'pg';
+import { logger } from '../logger.js';
+
+export function createPool(connectionString: string): Pool {
+  const pool = new Pool({ connectionString, max: 10 });
+  pool.on('error', (err) => logger.error({ err }, 'pool error'));
+  return pool;
+}
+
+type Migration = { version: number; sql: string };
+
+// Міграції идемпотентні та додаються лише згори (ТЗ §1.3: запускаються
+// на старті, історія графіків не видаляється — §2.2).
+const MIGRATIONS: Migration[] = [
+  {
+    version: 1,
+    sql: `
+CREATE TABLE IF NOT EXISTS schedules (
+  date         date        NOT NULL,
+  queue_id     text        NOT NULL,
+  ranges_json  jsonb       NOT NULL,
+  source       text        NOT NULL,
+  updated_at   text,
+  fetched_at   timestamptz NOT NULL DEFAULT now(),
+  is_final     boolean     NOT NULL DEFAULT false,
+  PRIMARY KEY (date, queue_id)
+);
+CREATE INDEX IF NOT EXISTS idx_schedules_date ON schedules (date);
+
+CREATE TABLE IF NOT EXISTS users (
+  user_id       bigint PRIMARY KEY,
+  lang          text,
+  settings_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+  state_json    jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS chats (
+  chat_id       bigint PRIMARY KEY,
+  queues_json   jsonb NOT NULL DEFAULT '[]'::jsonb,
+  settings_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+  state_json    jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS addresses (
+  id         serial PRIMARY KEY,
+  user_id    bigint,
+  chat_id    bigint,
+  label      text   NOT NULL,
+  city       text   NOT NULL DEFAULT 'Запоріжжя',
+  street     text   NOT NULL,
+  house      text   NOT NULL,
+  queue      text,
+  exact      boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_addresses_user ON addresses (user_id);
+CREATE INDEX IF NOT EXISTS idx_addresses_chat ON addresses (chat_id);
+
+CREATE TABLE IF NOT EXISTS deviations (
+  id         serial PRIMARY KEY,
+  user_id    bigint      NOT NULL,
+  queue      text        NOT NULL,
+  address_id integer,
+  kind       text        NOT NULL CHECK (kind IN ('no_power', 'power_back')),
+  at         timestamptz NOT NULL DEFAULT now(),
+  scheduled  boolean     NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS idx_deviations_user ON deviations (user_id, at DESC);
+
+CREATE TABLE IF NOT EXISTS address_index (
+  street_norm text NOT NULL,
+  house_norm  text NOT NULL,
+  queue       text NOT NULL,
+  city        text,
+  PRIMARY KEY (street_norm, house_norm)
+);
+`,
+  },
+  {
+    // Етап 3: оригінальні назви вулиці/будинку зі sheets ЗОЕ — для показу
+    // карток адрес без повторного завантаження таблиць.
+    version: 2,
+    sql: `
+ALTER TABLE address_index ADD COLUMN IF NOT EXISTS street_raw text NOT NULL DEFAULT '';
+ALTER TABLE address_index ADD COLUMN IF NOT EXISTS house_raw  text NOT NULL DEFAULT '';
+`,
+  },
+  {
+    // Етап 5 (ТЗ §10): сповіщення — стан watcher, ідемпотентність, службові ключі.
+    version: 3,
+    sql: `
+CREATE TABLE IF NOT EXISTS app_state (
+  key        text PRIMARY KEY,
+  value      jsonb,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS chat_state (
+  chat_id    bigint NOT NULL,
+  key        text    NOT NULL,
+  value      jsonb,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (chat_id, key)
+);
+
+-- Увага: offset — зарезервоване слово PostgreSQL, колонку названо offset_min.
+CREATE TABLE IF NOT EXISTS sent_notifications (
+  chat_id    bigint  NOT NULL,
+  type       text    NOT NULL,
+  date       text    NOT NULL,
+  queue      text    NOT NULL DEFAULT '',
+  range      text    NOT NULL DEFAULT '',
+  offset_min integer NOT NULL DEFAULT 0,
+  sent_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (chat_id, type, date, queue, range, offset_min)
+);
+CREATE INDEX IF NOT EXISTS idx_sent_notifications_chat ON sent_notifications (chat_id);
+`,
+  },
+];
+
+export async function migrate(pool: Pool): Promise<void> {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version    integer PRIMARY KEY,
+      applied_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+
+  for (const m of MIGRATIONS) {
+    const { rows } = await pool.query('SELECT 1 FROM schema_migrations WHERE version = $1', [
+      m.version,
+    ]);
+    if (rows.length > 0) continue;
+
+    const client: PoolClient = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(m.sql);
+      await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', [m.version]);
+      await client.query('COMMIT');
+      logger.info({ version: m.version }, 'міграцію застосовано');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+}

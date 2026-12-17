@@ -1,0 +1,105 @@
+// Налаштування користувача/чату (ТЗ §2.4) та «мої черги» (§7.1).
+// Значення зберігаються у users.settings_json поверх дефолтів.
+
+import type { QueueId } from '../model/types.js';
+
+export type SoundMode = 'all' | 'important' | 'off';
+
+export type Settings = {
+  lang: 'uk' | 'ru' | null;
+  queues: QueueId[]; // явно обрані (§6.3); об'єднуються з чергами адрес
+  reminderOffsets: number[]; // за замовч. [30]
+  returnReminder: boolean;
+  returnOffset: number;
+  quietFrom: string | null;
+  quietTo: string | null;
+  soundMode: SoundMode;
+  cleanupOldChanges: boolean;
+  morningBrief: boolean;
+  quietDays: boolean;
+  weeklySummary: boolean;
+  pinnedStatus: boolean;
+  neighborQuestions: boolean;
+  changeButtons: boolean;
+  scheduleView: 1 | 2 | 3;
+  notifyScheduleChanges: boolean;
+};
+
+export const DEFAULT_SETTINGS: Settings = {
+  lang: null,
+  queues: [],
+  reminderOffsets: [30],
+  returnReminder: true,
+  returnOffset: 10,
+  quietFrom: null,
+  quietTo: null,
+  soundMode: 'all',
+  cleanupOldChanges: true,
+  morningBrief: true,
+  quietDays: true,
+  weeklySummary: true,
+  pinnedStatus: true,
+  neighborQuestions: true,
+  changeButtons: false,
+  scheduleView: 1,
+  notifyScheduleChanges: true,
+};
+
+/** Значення з JSON зливаються поверх дефолтів (невідомі ключі ігноруються). */
+export function loadSettings(json: unknown): Settings {
+  const out: Settings = { ...DEFAULT_SETTINGS, queues: [], reminderOffsets: [30] };
+  if (typeof json !== 'object' || json === null) return out;
+  const src = json as Record<string, unknown>;
+  for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
+    const v = src[key];
+    if (v === undefined) continue;
+    if (Array.isArray(v) && Array.isArray(out[key])) {
+      (out[key] as unknown[]) = v.filter(
+        (x) => typeof x === typeof (out[key] as unknown[])[0],
+      );
+    } else if (typeof v === typeof out[key]) {
+      (out[key] as unknown) = v;
+    }
+  }
+  if (out.scheduleView !== 1 && out.scheduleView !== 2 && out.scheduleView !== 3) {
+    out.scheduleView = 1;
+  }
+  if (out.soundMode !== 'all' && out.soundMode !== 'important' && out.soundMode !== 'off') {
+    out.soundMode = 'all';
+  }
+  return out;
+}
+
+/**
+ * «Мої черги» = явно обрані ∪ черги збережених адрес, з дедуплікацією,
+ * порядок зростання 1.1 … 6.2 (ТЗ §7.1).
+ */
+export function mergedQueues(
+  explicit: QueueId[],
+  addressQueues: (QueueId | null)[],
+): QueueId[] {
+  const set = new Set<QueueId>([...explicit, ...addressQueues.filter((q): q is QueueId => q !== null)]);
+  return [...set].sort();
+}
+
+/**
+ * «Черга 5.2 (🏠 Дім)» — якщо для черги є збережена адреса (§4.2.7).
+ * `labelDisplay` додає 🏠 лише до стандартної назви «Дім» (§9.7.3);
+ * `lang` — мова підпису (етап 7: RU «🏠 Дом»).
+ */
+export function labelDisplay(label: string, lang: 'uk' | 'ru' = 'uk'): string {
+  if (label !== 'Дім' && label !== 'Дом') return label;
+  return lang === 'ru' ? '🏠 Дом' : '🏠 Дім';
+}
+
+export function queueTitle(
+  queue: QueueId,
+  addresses: { queue: QueueId | null; label: string }[],
+  lang: 'uk' | 'ru' = 'uk',
+): string {
+  const addr = addresses.find((a) => a.queue === queue);
+  const word = lang === 'ru' ? 'Очередь' : 'Черга';
+  return addr
+    ? `${word} ${queue} (${labelDisplay(addr.label, lang)})`
+    : `${word} ${queue}`;
+}
