@@ -232,6 +232,63 @@ export function expandHouseEntry(entry: string): string[] {
   return out;
 }
 
+// ---------- латиниця → кирилиця (ТЗ §8.1) ----------
+
+/**
+ * Англомовні позначення типів вулиць — відкидаємо в запитах
+ * («Porohy St» → «Porohy», «Shevchenka Street» → «Shevchenka»).
+ */
+const EN_TYPE_TOKEN_RE =
+  /^(st|street|str|ave|avenue|av|blvd|boulevard|rd|road|ln|lane|dr|drive|way|ct|court)$/i;
+
+/** Диграфи — перевіряємо до одиночних літер (shch→щ раніше за sh→ш). */
+const TRANSLIT_DIGRAPHS: ReadonlyArray<readonly [string, string]> = [
+  ['shch', 'щ'],
+  ['zh', 'ж'],
+  ['kh', 'х'],
+  ['ts', 'ц'],
+  ['ch', 'ч'],
+  ['sh', 'ш'],
+];
+
+/** Одиночні літери (спрощена транслітерація: h→г, kh→х, i→і, y→и…). */
+const TRANSLIT: Record<string, string> = {
+  a: 'а', b: 'б', v: 'в', h: 'г', d: 'д', e: 'е', f: 'ф', g: 'г',
+  i: 'і', j: 'дж', k: 'к', l: 'л', m: 'м', n: 'н', o: 'о', p: 'п',
+  r: 'р', s: 'с', t: 'т', u: 'у', w: 'в', y: 'и', z: 'з',
+};
+
+const TRANSLIT_CONSONANTS = 'бвгґдджжзйклмнпрстфхцчшщ';
+const APOSTROPHES = "[`'’‘ʻʼ´]";
+
+/**
+ * Транслітерація латинки: «Dniprovs'ki Porohy» → «дніпровські пороги».
+ * Апостроф між приголосними читаємо як м'який знак («s'k» → «ськ»);
+ * нерозпізнані літери лишаємо як є — далі спрацює нечіткий пошук.
+ */
+function transliterateLatin(s: string): string {
+  let out = '';
+  for (let i = 0; i < s.length; ) {
+    const pair = s.slice(i, i + 2).toLowerCase();
+    const dg = TRANSLIT_DIGRAPHS.find(([d]) => d === pair);
+    if (dg) {
+      out += dg[1];
+      i += 2;
+      continue;
+    }
+    const mapped = TRANSLIT[s[i]!.toLowerCase()];
+    out += mapped ?? s[i];
+    i += 1;
+  }
+  return out.replace(
+    new RegExp(
+      `([${TRANSLIT_CONSONANTS}])${APOSTROPHES}([${TRANSLIT_CONSONANTS}])`,
+      'g',
+    ),
+    '$1ь$2',
+  );
+}
+
 // ---------- запит користувача (ТЗ §8.1) ----------
 
 const CITY_MARKER_RE = /^(?:м\.|місто|с\.|село|смт|селище)\.?\s+/i;
@@ -259,12 +316,35 @@ export function parseAddressQuery(text: string): ParsedAddressQuery | null {
     const tail = s.slice(comma + 1).trim();
     if (tail && CITY_MARKER_RE.test(head)) {
       s = tail; // «м. Запоріжжя, Мрії 3» — уточнення, не село
-    } else if (tail && !PREFIX_RE.test(head) && !/\d/.test(head)) {
+    } else if (
+      tail &&
+      !/[A-Za-z]/.test(head) && // латинка в head — це вулиця, не село
+      !PREFIX_RE.test(head) &&
+      !/\d/.test(head)
+    ) {
       village = head; // «Вільнянськ, 12 Квітня 5»
       s = tail;
     }
     // head — вулиця («просп. Гагаріна, буд. 15/2») → лишаємо весь рядок.
   }
+
+  // Запити латинкою (ТЗ §8.1): «Dniprovs'ki Porohy St, 15».
+  // 1) відкидаємо англомовні тип-токени (st/street/ave/rd/…);
+  // 2) латинку біля цифр читаємо голмографіями («10H»→«10н», «15V»→«15в»);
+  // 3) решту латини — транслітерацією («Porohy»→«пороги»).
+  s = s
+    .split(' ')
+    .filter((w) => !EN_TYPE_TOKEN_RE.test(w.replace(/[.,;:!?]+$/, '')))
+    .join(' ')
+    .replace(/\s+,/g, ',')
+    .replace(/\s+/g, ' ')
+    .trim();
+  s = s.replace(/(\d)\s*([a-z])/gi, (m, d: string, l: string) => {
+    const mapped = LATIN_LETTER_MAP[l.toLowerCase()];
+    return mapped ? d + mapped : m;
+  });
+  s = transliterateLatin(s);
+
   s = s.replace(CITY_MARKER_RE, '').trim();
 
   // «Мрії 3 п. 1–3» — відкидаємо під'їзд (частина будинку).
@@ -449,6 +529,60 @@ function streetVariants(street: string): string[] {
   return [...out];
 }
 
+/**
+ * Відстань Дамерава–Левенштейна (OSA): підстановка, вставка, видалення
+ * та транспозиція сусідніх літер («поррги» → «пороги» = 1).
+ */
+function editDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (Math.abs(m - n) > 2) return 99; // поріг ≤ 2 — далі порівнювати немає сенсу
+  let prev2: number[] = [];
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur: number[] = new Array(n + 1);
+    cur[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let best = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + cost);
+      if (
+        i > 1 &&
+        j > 1 &&
+        a[i - 1] === b[j - 2] &&
+        a[i - 2] === b[j - 1]
+      ) {
+        best = Math.min(best, prev2[j - 2]! + 1); // транспозиція
+      }
+      cur[j] = best;
+    }
+    prev2 = prev;
+    prev = cur;
+  }
+  return prev[n]!;
+}
+
+/** Нечітка рівність слів: ≤1 помилки (короткі) або ≤2 (довгі); <4 символів — ні. */
+function fuzzyEquals(a: string, b: string): boolean {
+  if (a === b) return true;
+  const len = Math.max(a.length, b.length);
+  if (len < 4) return false; // короткі слова не «лікуємо» — захист від сміття
+  return editDistance(a, b) <= (len >= 8 ? 2 : 1);
+}
+
+/**
+ * Нечіткий збіг назв вулиць з опечатками: кількість слів має збігатися,
+ * кожне слово — точним або нечітким («дніпровські поррги» ≈ «дніпровські пороги»).
+ */
+function streetFuzzyMatches(entrySuffix: string, variants: string[]): boolean {
+  const words = entrySuffix.split(' ');
+  for (const v of variants) {
+    const qw = v.split(' ');
+    if (qw.length !== words.length) continue;
+    if (qw.every((w, i) => fuzzyEquals(w, words[i]!))) return true;
+  }
+  return false;
+}
+
 function streetMatches(entrySuffix: string, variants: string[]): boolean {
   for (const v of variants) {
     if (v === entrySuffix) return true;
@@ -460,7 +594,7 @@ function streetMatches(entrySuffix: string, variants: string[]): boolean {
       return true;
     }
   }
-  return false;
+  return streetFuzzyMatches(entrySuffix, variants);
 }
 
 type Candidate = { match: AddressMatch; stage: number; dist: number };

@@ -32,6 +32,11 @@ const schema = z.object({
   WEBAPP_SECRET: z.string().default(''),
   CHANNEL_URL: z.string().default('https://t.me/checkenergy_zp'),
   SUPPORT_URL: z.string().default(''),
+  // Куди слати копії зворотного звʼязку (id чату розробника); порожньо — лише лог.
+  FEEDBACK_CHAT_ID: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().int().positive().optional(),
+  ),
   MAP_STYLE_URL: z.string().default('https://tiles.openfreemap.org/styles/dark'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),

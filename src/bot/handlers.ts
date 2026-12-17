@@ -964,6 +964,9 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const text = ctx.msg.text.trim();
     const action = MENU[text];
     if (action) {
+      // Кнопка меню під час FSM-стану (напр., перейменування) — скидаємо стан,
+      // інакше наступний вільний текст хибно спрацює як назва адреси.
+      await setState(pool, ctx.from.id, null);
       const lang = await langOf(ctx);
       const t = getT(lang);
       switch (action) {
@@ -1027,6 +1030,19 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       await setState(pool, ctx.from.id, null);
       logger.info({ userId: ctx.from.id, text }, 'зворотній звʼязок');
       await reply(ctx, t.FEEDBACK_DONE);
+      // Копія розробнику (FEEDBACK_CHAT_ID у .env); помилки доставки не
+      // показуємо користувачу — фідбек уже підтверджено.
+      if (config.FEEDBACK_CHAT_ID) {
+        const uname = ctx.from.username ? `@${ctx.from.username}` : '—';
+        await ctx.api
+          .sendMessage(
+            config.FEEDBACK_CHAT_ID,
+            `📬 Зворотній звʼязок від ${ctx.from.id} (${uname}):\n${text}`,
+          )
+          .catch((e: unknown) =>
+            logger.warn({ err: String(e) }, 'не вдалося надіслати фідбек розробнику'),
+          );
+      }
       return;
     }
 
@@ -1690,4 +1706,8 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     // §6.7: без персональних даних; кеш 60 с, щоб не бʼяти в джерела.
     await ctx.answerInlineQuery(results, { cache_time: 60 }).catch(() => undefined);
   });
+
+  // Прогрів кешу індексу адрес на старті: перший пошук не чекає навантаження
+  // з БД і побудову (~20 мс + запит). Помилки ігноруємо — повтор на першому запиті.
+  void getIndex().catch(() => undefined);
 }
