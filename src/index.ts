@@ -21,8 +21,6 @@ async function main(): Promise<void> {
   await migrate(pool);
   logger.info('БД підключено, міграції застосовано');
 
-  const server = startServer(config.PORT, pool);
-
   // Етап 3 (ТЗ §3.5): індекс адрес — одразу на старті (не блокує бота),
   // далі за cron (06:00, 18:00).
   const refreshDeps = {
@@ -51,6 +49,14 @@ async function main(): Promise<void> {
     timeoutMs: config.HTTP_TIMEOUT * 1000,
   });
   const repairsCache = new RepairsCache(config.HTTP_TIMEOUT * 1000);
+
+  // HTTP: /healthz + /api/* + статика webapp (ТЗ §13, етап 8).
+  const server = startServer(config.PORT, pool, {
+    botToken: config.BOT_TOKEN,
+    schedules,
+    webappDir: config.WEBAPP_DIST,
+  });
+
   const bot = createBot(config, { pool, schedules, repairs: repairsCache });
   const watcher = new Watcher({
     pool,
@@ -64,8 +70,9 @@ async function main(): Promise<void> {
     hotTo: config.POLL_HOT_TO,
   });
   await bot.init();
-  // Список команд (§5) і меню-кнопка біля поля вводу. «📊 Розклад» як WebApp —
-  // етап 8; поки меню-кнопка веде на /help.
+  // Список команд (§5) і меню-кнопка біля поля вводу. Етап 8 (ТЗ §11):
+  // якщо WEBAPP_BASE_URL задано — меню-кнопка «📊 Розклад» відкриває WebApp;
+  // інакше лишаємо звичайне меню команд.
   await bot.api.setMyCommands([
     { command: 'start', description: 'Почати / головне меню' },
     { command: 'help', description: 'Як користуватися ботом' },
@@ -74,8 +81,15 @@ async function main(): Promise<void> {
     { command: 'deviations', description: 'Журнал відхилень' },
     { command: 'share', description: 'Поділитися з сусідами' },
   ]);
+  const menuButton = config.WEBAPP_BASE_URL
+    ? {
+        type: 'web_app' as const,
+        text: '📊 Розклад',
+        web_app: { url: `${config.WEBAPP_BASE_URL.replace(/\/$/, '')}/webapp/` },
+      }
+    : { type: 'commands' as const };
   await bot.api
-    .setChatMenuButton({ menu_button: { type: 'commands' } })
+    .setChatMenuButton({ menu_button: menuButton })
     .catch((err) => logger.warn({ err: String(err) }, 'menu button не встановлено'));
   bot.start({
     onStart: (me) => logger.info({ username: me.username }, 'бот запущено (long polling)'),

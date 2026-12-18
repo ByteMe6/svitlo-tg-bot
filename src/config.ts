@@ -30,6 +30,8 @@ const schema = z.object({
   ADDRESS_SHEETS_TIMES: z.string().default('06:00,18:00'),
   WEBAPP_BASE_URL: z.string().default(''),
   WEBAPP_SECRET: z.string().default(''),
+  // Каталог зі зібраним фронтендом мінізастосунка (етап 8); порожньо — /webapp вимкнено.
+  WEBAPP_DIST: z.string().default('webapp-dist'),
   CHANNEL_URL: z.string().default('https://t.me/checkenergy_zp'),
   SUPPORT_URL: z.string().default(''),
   // Куди слати копії зворотного звʼязку (id чату розробника); порожньо — лише лог.
