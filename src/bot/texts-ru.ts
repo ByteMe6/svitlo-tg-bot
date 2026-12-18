@@ -192,6 +192,7 @@ export const LIMIT_10 = 'Можно сохранить до 10 адресов. �
 export const CUSTOM_LABEL_PROMPT = 'Напишите название для этого адреса (до 32 символов):';
 export const RENAME_PROMPT = 'Напишите новое название для этого адреса (до 32 символов):';
 export const LABEL_SAVED = (label: string): string => `✅ Готово: адрес теперь «${label}».`;
+export const RENAME_FAILED = '⚠️ Не удалось сохранить название — этого адреса уже не существует. Обновите список адресов.';
 
 // --- §9.9 чому немає світла ---------------------------------------------------------------
 export const WHY_OUTAGE = (untilHhmm: string, queue: QueueId): string =>

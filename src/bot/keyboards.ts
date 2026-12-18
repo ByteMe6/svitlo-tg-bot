@@ -73,6 +73,17 @@ export function addressListKb(addresses: SavedAddress[], lang: 'uk' | 'ru' = 'uk
 }
 
 /**
+ * Парсинг callback-а з цілим id: `<prefix><id>` → id > 0 або null.
+ * Захист від off-by-one зрізів (баг 17.12.2026: 'arename:'.slice(7) →
+ * ':2' → NaN → тихий no-op перейменування).
+ */
+export function parseIdCallback(data: string, prefix: string): number | null {
+  if (!data.startsWith(prefix)) return null;
+  const id = Number(data.slice(prefix.length));
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/**
  * §8.3: парсинг callback-а назви адреси `lbl:<id>:<kind>` → { id, kind }.
  * Витягнуто в чисту функцію ради регресійного тесту (баг: хибний
  * деструкторинг `[, , idStr, kind]` давав id=NaN і мовчазну відмову).

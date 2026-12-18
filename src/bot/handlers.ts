@@ -1020,8 +1020,19 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
         await reply(ctx, state.mode === 'rename' ? t.RENAME_PROMPT : t.CUSTOM_LABEL_PROMPT);
         return;
       }
-      await renameUserAddress(pool, state.addressId, label);
+      // Якщо рядок не оновився (адресу видалено, хибний id) — не брехати
+      // «Готово», а сказати правду і вийти зі стану.
+      const ok = await renameUserAddress(pool, state.addressId, label);
       await setState(pool, ctx.from.id, null);
+      if (!ok) {
+        logger.warn(
+          { userId: ctx.from.id, addressId: state.addressId, label },
+          'перейменування: адресу не знайдено (no-op UPDATE)',
+        );
+        await reply(ctx, t.RENAME_FAILED);
+        await screenAddresses(ctx);
+        return;
+      }
       await reply(ctx, t.LABEL_SAVED(label));
       await screenAddresses(ctx);
       return;
@@ -1438,9 +1449,11 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       return;
     }
 
-    // §9.7.3: перейменування.
+    // §9.7.3: перейменування. ВАЖЛИВО: 'arename:' — 8 символів, slice(7)
+    // давав ':2' → NaN → тихий no-op (баг 17.12.2026).
     if (data.startsWith('arename:')) {
-      const id = Number(data.slice(7));
+      const id = Number(data.slice('arename:'.length));
+      if (!Number.isInteger(id) || id <= 0) return answer();
       await setState(pool, userId, { mode: 'rename', addressId: id });
       await answer();
       await reply(ctx, t.RENAME_PROMPT);

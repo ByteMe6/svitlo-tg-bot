@@ -152,8 +152,14 @@ export async function renameUserAddress(
   pool: Pool,
   id: number,
   label: string,
-): Promise<void> {
-  await pool.query('UPDATE addresses SET label = $2 WHERE id = $1', [id, label]);
+): Promise<boolean> {
+  // Повертає, чи рядок реально оновлено — хендлери ловлять no-op замість
+  // «успіху» на порожньому UPDATE (баг 17.12: id=NaN → WHERE id=null).
+  const { rowCount } = await pool.query(
+    'UPDATE addresses SET label = $2 WHERE id = $1',
+    [id, label],
+  );
+  return (rowCount ?? 0) > 0;
 }
 
 /** Наступний порядковий номер для автоназви «📍 Адреса N» (ТЗ §8.3). */
