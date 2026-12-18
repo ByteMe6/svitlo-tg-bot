@@ -1,0 +1,114 @@
+// Кліент свого HTTP API (ТЗ §13). Жодних прямих запитів до ЗОЕ з браузера —
+// лише /api/* із заголовком `Authorization: tma <initData>` (HMAC перевіряє
+// сервер, src/api/initdata.ts).
+
+import { webApp } from './tg';
+
+export type QueueId = string; // '1.1'…'6.2' (валідує сервер)
+export type TimeRange = { start: string; end: string };
+
+export type SavedAddress = {
+  id: number;
+  label: string;
+  city: string;
+  street: string;
+  house: string;
+  queue: QueueId | null;
+  exact: boolean;
+  queueTitle: string | null;
+};
+
+export type MeResponse = {
+  user: { id: number };
+  lang: 'uk' | 'ru';
+  languageCode: string | null;
+  settings: {
+    lang: 'uk' | 'ru' | null;
+    queues: QueueId[];
+    [key: string]: unknown;
+  };
+  queues: QueueId[]; // об'єднані: явно обрані ∪ черги адрес
+  addresses: SavedAddress[];
+  botUsername: string | null;
+  supportUrl: string | null;
+};
+
+export type ScheduleResponse = {
+  requested: 'today' | 'tomorrow';
+  date: string | null; // 'YYYY-MM-DD' (Europe/Kyiv); null — графіка ще немає (§14.3)
+  updatedAt: string | null;
+  source: string | null;
+  stale: boolean;
+  queues: Partial<Record<QueueId, TimeRange[]>>;
+};
+
+export type SearchMatch = {
+  queue: QueueId;
+  exact: boolean;
+  street: string;
+  house: string;
+  city: string;
+};
+
+/** Помилка API у форматі сервера {error:{code,message}}. */
+export class ApiError extends Error {
+  readonly code: string;
+  readonly status: number;
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const initData = webApp()?.initData ?? '';
+  const headers: Record<string, string> = { ...(init?.headers as Record<string, string>) };
+  if (initData) headers.Authorization = `tma ${initData}`;
+  if (init?.body) headers['Content-Type'] = 'application/json';
+  const res = await fetch(path, { ...init, headers, cache: 'no-store' });
+  if (!res.ok) {
+    let code = 'http_error';
+    let message = `HTTP ${res.status}`;
+    try {
+      const body = (await res.json()) as { error?: { code?: string; message?: string } };
+      if (body.error?.code) code = body.error.code;
+      if (body.error?.message) message = body.error.message;
+    } catch {
+      /* не-JSON відповідь */
+    }
+    throw new ApiError(res.status, code, message);
+  }
+  return (await res.json()) as T;
+}
+
+export const api = {
+  me: (): Promise<MeResponse> => apiFetch('/api/me'),
+
+  schedule: (date: 'today' | 'tomorrow'): Promise<ScheduleResponse> =>
+    apiFetch(`/api/schedule?date=${date}`),
+
+  searchAddress: (q: string): Promise<{ results: SearchMatch[] }> =>
+    apiFetch(`/api/address/search?q=${encodeURIComponent(q)}`),
+
+  saveAddress: (body: {
+    street: string;
+    house: string;
+    label?: string;
+    queue?: QueueId;
+  }): Promise<{ address: SavedAddress }> =>
+    apiFetch('/api/address', { method: 'POST', body: JSON.stringify(body) }),
+
+  renameAddress: (id: number, label: string): Promise<{ ok: boolean }> =>
+    apiFetch(`/api/address/${id}`, { method: 'PATCH', body: JSON.stringify({ label }) }),
+
+  deleteAddress: (id: number): Promise<{ ok: boolean }> =>
+    apiFetch(`/api/address/${id}`, { method: 'DELETE' }),
+
+  subscribe: (queue: QueueId, enabled: boolean): Promise<{ ok: boolean; queues: QueueId[] }> =>
+    apiFetch('/api/subscription', {
+      method: 'POST',
+      body: JSON.stringify({ queue, enabled }),
+    }),
+};

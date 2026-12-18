@@ -124,7 +124,13 @@ let fake: ReturnType<typeof createFakePool>;
 beforeAll(async () => {
   fake = createFakePool();
   const schedules = createScheduleService({ pool: fake.pool, sources: [], timeoutMs: 1000 });
-  server = startServer(0, fake.pool, { botToken: TOKEN, schedules, webappDir: '' });
+  server = startServer(0, fake.pool, {
+    botToken: TOKEN,
+    schedules,
+    webappDir: '',
+    botUsername: 'TestSvitloBot',
+    supportUrl: 'https://example.org/support',
+  });
   await new Promise((r) => server.once('listening', r));
   const addr = server.address();
   const port = typeof addr === 'object' && addr ? addr.port : 0;
@@ -184,6 +190,15 @@ describe('/api/me', () => {
     expect(r.status).toBe(200);
     expect(r.headers.get('cache-control')).toBe('no-store');
     expect(r.body).toMatchObject({ user: { id: 100 }, lang: 'uk', queues: [], addresses: [] });
+  });
+
+  it('містить botUsername і supportUrl для мінізастосунка (етап 8)', async () => {
+    const r = await api('/api/me', { auth: authHeader(102) });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({
+      botUsername: 'TestSvitloBot',
+      supportUrl: 'https://example.org/support',
+    });
   });
 });
 

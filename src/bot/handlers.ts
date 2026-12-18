@@ -392,6 +392,12 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       await reply(ctx, text, { reply_markup: queueGridKb(settings.queues) });
       return;
     }
+    if (payload === 'why') {
+      // Етап 8: «🔦 Чому немає світла?» з мінізастосунка — той самий екран,
+      // що й у меню бота (ТЗ §11.1).
+      await screenWhy(ctx);
+      return;
+    }
     const qs = queuesFromPayload(payload);
     if (qs.length > 0) {
       await subscribeQueues(ctx, qs);

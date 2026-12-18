@@ -1,5 +1,18 @@
 # syntax=docker/dockerfile:1
-# «Світло Запоріжжя ⚡» — 2-етапний Dockerfile: build -> runtime (PLAN.md, ТЗ §1.3)
+# «Світло Запоріжжя ⚡» — 3-етапний Dockerfile: webapp -> build -> runtime (етап 8, ТЗ §11)
+
+# ---------- ЕТАП 0: фронтенд мінізастосунка (Vite + React, src/webapp) ----------
+FROM node:22-slim AS webapp
+WORKDIR /app/webapp
+
+# Спочатку маніфести — щоб npm ci кешувався окремо від вихідників.
+COPY src/webapp/package.json src/webapp/package-lock.json ./
+RUN npm ci
+
+COPY src/webapp/tsconfig.json src/webapp/vite.config.ts src/webapp/index.html ./
+COPY src/webapp/src ./src
+# vite build кладе результат у /app/webapp/dist
+RUN ./node_modules/.bin/vite build
 
 # ---------- ЕТАП 1: build (залежності + компіляція TS) ----------
 FROM node:22-slim AS build
@@ -10,11 +23,13 @@ RUN npm ci
 
 COPY tsconfig.json ./
 COPY src ./src
+# tsconfig виключає src/webapp — кореневий tsc бачить лише backend.
 RUN npm run build
 
 # ---------- ЕТАП 2: runtime ----------
 FROM node:22-slim AS runtime
 ENV NODE_ENV=production
+ENV WEBAPP_DIST=/app/webapp-dist
 WORKDIR /app
 
 # non-root користувач svitlo (ТЗ §1.3)
@@ -26,6 +41,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --from=build --chown=svitlo:svitlo /app/dist ./dist
+COPY --from=webapp --chown=svitlo:svitlo /app/webapp/dist ./webapp-dist
 USER svitlo
 
 EXPOSE 3000

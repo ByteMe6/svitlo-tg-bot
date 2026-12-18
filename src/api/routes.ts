@@ -28,6 +28,10 @@ export type AuthedRequest = Request & { user?: { id: number; languageCode?: stri
 export type ApiDeps = {
   pool: Pool;
   schedules: ScheduleService;
+  /** Username бота без @ — для посилання «Чому немає світла?» у TMA. */
+  botUsername?: string;
+  /** Посилання «Підтримати проєкт» у футері. */
+  supportUrl?: string;
 };
 
 /** Ліміт збережених адрес (ТЗ §8.3: не більше 10). */
@@ -129,6 +133,8 @@ export function createApiRouter(deps: ApiDeps): Router {
       settings,
       queues,
       addresses: addresses.map((a) => addressPayload(a)),
+      botUsername: deps.botUsername ?? null,
+      supportUrl: deps.supportUrl || null,
     });
   });
 

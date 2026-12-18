@@ -156,3 +156,6 @@ vite.config.ts.timestamp-*
 .nx/workspace-data
 .nx/migrate-runs
 .venv/
+
+# Зібраний фронтенд мінізастосунка (етап 8) — не комітимо
+src/webapp/dist/

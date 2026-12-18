@@ -1,0 +1,585 @@
+/* Стилі мінізастосунка «Розклад» (ТЗ §11.1, §11.4). Усі кольори — CSS-змінні
+   з themeParams (встановлює src/theme.ts); фіксовані лише --light-arc (#F6C945)
+   і --outage (#1F1F1F / #FFFFFF). Жодного prefers-color-scheme. */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  /* Фон і на html, і на тілі, і на корені — без чорних смуг при скролі (§11.4). */
+  background-color: var(--bg, #212121);
+  color: var(--text, #fff);
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior-y: contain;
+}
+
+.app {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 12px calc(24px + env(safe-area-inset-bottom, 0px));
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.loading-screen {
+  align-items: center;
+  justify-content: center;
+  color: var(--hint);
+}
+
+/* --- шапка ---------------------------------------------------------------- */
+
+.app-header {
+  font-size: 17px;
+  font-weight: 700;
+  padding: 4px 2px 0;
+}
+
+.app-bolt {
+  color: var(--light-arc);
+}
+
+/* --- банер помилки ---------------------------------------------------------- */
+
+.error-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--bg2);
+  border: 1px solid var(--sep);
+  border-radius: 12px;
+  padding: 10px 12px;
+  color: var(--danger);
+}
+
+/* --- чіпи ------------------------------------------------------------------- */
+
+.chips-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px;
+  scrollbar-width: none;
+  align-items: center;
+}
+
+.chips-row::-webkit-scrollbar {
+  display: none;
+}
+
+.chip {
+  flex: 0 0 auto;
+  border: 1px solid var(--sep);
+  background: var(--bg2);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background 120ms, color 120ms;
+}
+
+.chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.chip-seg {
+  display: flex;
+  flex: 0 0 auto;
+  border: 1px solid var(--sep);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.chip.seg {
+  border: none;
+  border-radius: 0;
+}
+
+.chips-hint {
+  flex: 0 0 auto;
+  color: var(--hint);
+  font-size: 13px;
+  padding-left: 4px;
+}
+
+/* --- вкладки днів -------------------------------------------------------------- */
+
+.day-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.day-tab {
+  flex: 1;
+  background: var(--bg2);
+  border: 1px solid var(--sep);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 10px 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.day-tab.active {
+  border-color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+  font-weight: 600;
+}
+
+.day-date {
+  color: var(--hint);
+  font-weight: 400;
+}
+
+.day-tab.active .day-date {
+  color: var(--text);
+}
+
+/* --- циферблат ------------------------------------------------------------------ */
+
+.dial-wrap {
+  position: relative;
+  width: min(78vw, 300px);
+  margin: 4px auto;
+}
+
+.dial {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.dial-mark {
+  fill: var(--hint);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dial-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+  padding: 0 18%;
+}
+
+.dial-status {
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.dial-status.ok {
+  color: var(--light-arc);
+}
+
+.dial-status.off {
+  color: var(--text);
+}
+
+.dial-line2 {
+  font-size: 15px;
+  margin-top: 2px;
+}
+
+.dial-line3 {
+  font-size: 13px;
+  color: var(--hint);
+  margin-top: 2px;
+}
+
+.updated-line {
+  text-align: center;
+  color: var(--hint);
+  font-size: 13px;
+  min-height: 1em;
+}
+
+/* --- картки ---------------------------------------------------------------------- */
+
+.card {
+  background: var(--bg2);
+  border: 1px solid var(--sep);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+.card-title {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.hint {
+  color: var(--hint);
+  margin: 4px 0;
+}
+
+/* --- список інтервалів --------------------------------------------------------------- */
+
+.intervals {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.interval {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--sep);
+}
+
+.interval:last-child {
+  border-bottom: none;
+}
+
+.interval.active .interval-range {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.interval-range {
+  font-variant-numeric: tabular-nums;
+}
+
+.interval-label {
+  color: var(--hint);
+  white-space: nowrap;
+}
+
+.interval.active .interval-label {
+  color: var(--text);
+}
+
+.empty-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--hint);
+  padding: 6px 2px;
+}
+
+.empty-state .check {
+  font-size: 18px;
+}
+
+/* --- підписка ---------------------------------------------------------------------------- */
+
+.sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sub-text {
+  flex: 1;
+}
+
+/* --- кнопки ------------------------------------------------------------------------------ */
+
+.btn {
+  background: var(--bg2);
+  border: 1px solid var(--sep);
+  color: var(--text);
+  border-radius: 10px;
+  padding: 9px 14px;
+  font-size: 14px;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
+  text-align: center;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.btn.small {
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.btn.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.add-btn {
+  width: 100%;
+  margin-top: 10px;
+  border-style: dashed;
+}
+
+/* --- адреси ---------------------------------------------------------------------------------- */
+
+.addr-card {
+  border-top: 1px solid var(--sep);
+  padding: 10px 0;
+}
+
+.addr-card:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+
+.addr-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.addr-label {
+  font-weight: 600;
+}
+
+.addr-queue {
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.addr-street {
+  color: var(--hint);
+  margin-top: 2px;
+}
+
+.addr-warn {
+  color: var(--danger);
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.addr-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.confirm {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--danger);
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+
+/* --- форма додавання ------------------------------------------------------------------------- */
+
+.add-form {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.input {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--sep);
+  border-radius: 10px;
+  color: var(--text);
+  padding: 10px 12px;
+  font-size: 15px;
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.search-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--bg);
+  border: 1px solid var(--sep);
+  border-radius: 10px;
+  color: var(--text);
+  padding: 9px 12px;
+  font-size: 14px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.search-item.picked {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.search-meta {
+  color: var(--hint);
+  white-space: nowrap;
+}
+
+.add-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* --- усі черги (смужки) ---------------------------------------------------------------------------- */
+
+.strips {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.strip-row {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  grid-template-rows: auto auto;
+  gap: 2px 10px;
+  align-items: center;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 6px 6px;
+  cursor: pointer;
+  color: var(--text);
+  text-align: left;
+}
+
+.strip-row.active {
+  border-color: var(--accent);
+}
+
+.strip-name {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.strip-track {
+  position: relative;
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--sep);
+}
+
+.strip-light {
+  position: absolute;
+  inset: 0;
+  background: var(--light-arc);
+}
+
+.strip-dark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--outage);
+}
+
+.strip-now {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  margin-left: -1px;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+}
+
+.strip-ranges {
+  grid-column: 2;
+  font-size: 12px;
+  color: var(--hint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- «завтра» без графіка ------------------------------------------------------------------------------- */
+
+.tomorrow-empty p {
+  margin: 0 0 10px;
+}
+
+.tomorrow-empty p:last-child {
+  margin-bottom: 0;
+}
+
+/* --- футер -------------------------------------------------------------------------------------------------- */
+
+.footer {
+  margin-top: auto;
+  padding-top: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.btn.support {
+  border-color: var(--light-arc);
+  color: var(--text);
+}
+
+.footer-note {
+  color: var(--hint);
+  font-size: 12px;
+}
+
+.footer-note.dim {
+  opacity: 0.75;
+}
+
+.lang-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lang {
+  background: none;
+  border: none;
+  color: var(--hint);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+
+.lang.active {
+  color: var(--accent);
+}
+
+.lang-dot {
+  color: var(--hint);
+}

@@ -18,6 +18,10 @@ export type ServerDeps = {
   schedules: ScheduleService;
   /** Каталог зі зібраним фронтендом (webapp/dist); порожньо — статика вимкнена. */
   webappDir?: string;
+  /** Username бота без @ (BOT_USERNAME) — для /api/me та кнопки «Розклад». */
+  botUsername?: string;
+  /** Посилання «Підтримати проєкт» (SUPPORT_URL). */
+  supportUrl?: string;
 };
 
 /** ТЗ §13: 60 запитів/хвилину на користувача. */
@@ -82,7 +86,16 @@ export function startServer(port: number, pool: Pool, deps: ServerDeps): Server 
     next();
   }
 
-  app.use('/api', auth, createApiRouter({ pool, schedules: deps.schedules }));
+  app.use(
+    '/api',
+    auth,
+    createApiRouter({
+      pool,
+      schedules: deps.schedules,
+      botUsername: deps.botUsername,
+      supportUrl: deps.supportUrl,
+    }),
+  );
 
   // --- статика мінізастосунка ------------------------------------------------
   const webappDir = deps.webappDir ? path.resolve(deps.webappDir) : '';
