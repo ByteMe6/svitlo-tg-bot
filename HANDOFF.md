@@ -262,3 +262,92 @@ npm run build                         # exit 0, dist/
 - Menu-button «Розклад» і «🗺 Карта» — заглушки до етапів 8/9.
 - Команда `npx …` у цьому оточенні іноді зависає на npm notice — використовувати
   `./node_modules/.bin/…` напряму.
+
+---
+
+## Етап 8 — WebApp «Розклад» (завершено 18.12.2026)
+
+### Що зроблено
+
+**HTTP API (ТЗ §13)** — `src/api/routes.ts` + `src/server.ts`:
+- Auth: `Authorization: tma <initData>`, HMAC-SHA256 (secret =
+  HMAC("WebAppData", BOT_TOKEN)), pure-модуль `src/api/initdata.ts`
+  (timing-safe compare, max age 24 год + 1 год skew); 401 без/з невалідним.
+- Rate limit 60 req/хв на користувача — `src/api/rate-limit.ts` (fixed
+  window, in-memory, ін'єктований `now`); 429 + `Retry-After`.
+- Ендпоінти: `GET /api/me`, `GET /api/schedule?date=today|tomorrow`,
+  `GET /api/schedule/:queue`, `GET /api/address/search?q=`,
+  `POST /api/address`, `PATCH /api/address/:id` (label ≤32),
+  `DELETE /api/address/:id` (ліміт 10), `POST /api/subscription`.
+  Помилок-енергія `{error:{code,message}}`; `Cache-Control: no-store`
+  (персональні), `public, max-age=20` (графік).
+- `/api/me` додатково віддає `botUsername`/`supportUrl` (з ServerDeps —
+  НЕ loadConfig() у роутерах, щоб не ламати тести).
+
+**Фронтенд `src/webapp/`** (Vite 6 + React 18 + TS strict):
+- Збірка → `dist/`, у Docker — етап `webapp` → `/app/webapp-dist`;
+  express роздає на `/webapp/` (SPA-fallback на index.html).
+  `WEBAPP_DIST` (дефолт `webapp-dist`); порожньо — статика вимкнена.
+- `tg.ts` — **офіційний скрипт `telegram-web-app.js` у `<head>`** (не npm
+  @telegram-apps/sdk: доку не була доступна в оточенні збірки; типізований
+  wrapper сам). ready()/expand()/themeChanged/HapticFeedback.
+- `theme.ts` — тема строго з themeParams (§11.4): CSS-змінні
+  --bg/--bg2/--text/--hint/--accent/--danger/--sep/--header/--outage;
+  жива реакція на themeChanged без перезавантаження; AA-контраст тексту
+  (перерахунок WCAG, фолбек чорний/білий); жодного prefers-color-scheme.
+  Фіксована палітра: жовта дуга #F6C945 (світло), дуги відключень
+  #1F1F1F (dark) / #FFFFFF (light) + тонке --sep кільце для видимості.
+  Фолбек у звичайному браузері: темна #212121.
+- Компоненти: `Dial` (SVG-дуги, позначки 00/06/12/18/24, біла крапка +
+  хвіст поточного часу, анімація обертання 300 мс через CSS transition),
+  `IntervalList` (минуло / зараз, ще … / через …; порожній стан — ✅),
+  `QueueChips` («Лише мої»/«Усі черги» сегмент + чіпи 1.1…6.2),
+  `DayTabs` («Завтра графіка ще немає» при date=null, §14.3),
+  `SubscriptionRow` (POST /api/subscription, синхрон з ботом),
+  `Addresses` (debounce 400 мс автокомпліт, інлайн-перейменування,
+  2-крокове видалення, «🔦 Чому немає світла?» →
+  `t.me/<botUsername>?start=why` через openTelegramLink),
+  `AllQueues` (12 смужок 24 год + біла лінія часу, клік = вибір черги),
+  `TomorrowEmpty` (текст ТЗ; гістограму відклали — /api/stats ще не
+  підключено), `Footer` (підтримка/джерело/дисклеймер/UA·RU).
+- `i18n.ts` — словники uk/ru з повним паритетом (типізація `const ru: Dict`);
+  мова: localStorage → initData.user.language_code → /api/me.lang.
+- Стан: today+tomorrow паралельно, refresh 60 с; nowMin кожні 30 с.
+- `routeStart` в `src/bot/handlers.ts`: payload `why` → screenWhy
+  (той самий екран, що з меню бота).
+- Меню-кнопка «📊 Розклад» (`setChatMenuButton` web_app) — лише якщо
+  задано `WEBAPP_BASE_URL` (інакше Telegram не покаже кнопку).
+
+### Рішення та відхилення від ТЗ
+
+| Рішення | Обґрунтування |
+|---|---|
+| telegram-web-app.js скриптом, не sdk-пакет | ТЗ §11.4 вимагає саме скрипт у `<head>`; sdk — зручніше, але доку недоступна в CI/оточенні |
+| /api/stats не підключено до TMA | Гістограма на «Завтра» відкладена до етапу, де endpoint буде оточений; зараз — текстовий стан ТЗ |
+| Індекс адрес для API — окремий кеш `createIndexCache(pool)` у routes.ts | Уникнення рефакторингу bot/handlers.ts (5-хв TTL) |
+| Фронтенд — окремий package.json у src/webapp | Свій vite/react-лант; кореневий tsconfig виключає src/webapp |
+| Rate limit in-memory (не Redis) | Один инстанс бота; достатньо для 60/хв на користувача |
+
+### Тести та верифікація
+
+- 158 тестів (15 файлів): +`test/initdata.test.ts`, +`test/rate-limit.test.ts`,
+  +`test/stats.test.ts`, +`test/api.test.ts` (18 інтеграційних із фейковим pg).
+- `./node_modules/.bin/tsc --noEmit` exit 0; `./node_modules/.bin/vitest run`
+  158/158; `npm run build` exit 0; `src/webapp`: `tsc --noEmit` + `vite build` OK.
+- Live smoke: `/healthz` ok; `/webapp/` 200 + assets 200; `/api/*` без
+  авторизації → 401 `{error:{code:"unauthorized"}}`.
+- Docker: 3-етапний (webapp → build → runtime); `.dockerignore` додано
+  `**/node_modules` і `src/webapp/dist`.
+
+### Коміти
+
+- `8bc0ee0` — API: initdata/rate-limit/stats/routes/server wiring, menu-button.
+- `800583b` — фронтенд Mini App + botUsername/supportUrl у /api/me + payload
+  `why` + Dockerfile webapp-етап.
+
+### Що далі (етап 9 — «Карта»)
+
+- Leaflet + OpenFreeMap; потрібні дані для мапи (геометрія черг/будинки —
+  джерело індексу адрес уже є: 19905 рядків, колонки queue/street/house).
+- Таймлайн «Програти день», шари «💡 Світло»/«🎨 Черги», лічильники, легенда.
+- Меню-кнопка «🗺 Карта» досі заглушка (етап 9).
