@@ -583,3 +583,325 @@ body {
 .lang-dot {
   color: var(--hint);
 }
+
+/* --- Етап 9: «Карта» (§11.2) ------------------------------------------------------------- */
+
+.map-screen {
+  position: fixed;
+  inset: 0;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.map-fullscreen {
+  z-index: 1000;
+}
+
+.map-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+/* Верхня панель: назад + пошук */
+.map-top {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 500;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.map-back {
+  flex: 0 0 auto;
+  background: var(--bg2);
+  border: 1px solid var(--sep);
+  color: var(--text);
+}
+
+.map-search {
+  position: relative;
+  flex: 1 1 auto;
+}
+
+.map-search input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--sep);
+  background: var(--bg2);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.map-suggest {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin: 4px 0 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--bg2);
+  border: 1px solid var(--sep);
+  border-radius: 10px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.map-suggest button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  color: var(--text);
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.map-suggest button:hover,
+.map-suggest button:active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.map-suggest.empty {
+  color: var(--hint);
+  font-size: 13px;
+  padding: 8px 10px;
+}
+
+/* Плаваючі кнопки мапи */
+.map-actions {
+  position: absolute;
+  right: 8px;
+  top: 60px;
+  z-index: 500;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.map-actions .btn {
+  background: var(--bg2);
+  border: 1px solid var(--sep);
+  color: var(--text);
+}
+
+/* Чіпи черг поверх мапи */
+.map-chips {
+  position: absolute;
+  top: 60px;
+  left: 8px;
+  right: 64px;
+  z-index: 490;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  border-radius: 10px;
+  padding: 4px;
+}
+
+.map-queue-chip.active {
+  color: #fff;
+}
+
+.map-street-sel {
+  position: absolute;
+  top: 108px;
+  left: 12px;
+  right: 64px;
+  z-index: 490;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg2);
+  border: 1px solid var(--sep);
+  border-radius: 10px;
+  padding: 4px 10px;
+}
+
+/* Картка будинку */
+.map-house-card {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 64px;
+  z-index: 600;
+  background: var(--bg2);
+  border: 1px solid var(--sep);
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 35%);
+}
+
+.map-house-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.map-house-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--hint);
+}
+
+.map-status.power {
+  color: var(--light-arc);
+  font-weight: 600;
+}
+
+.map-status.out {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.map-house-hours {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.map-house-btns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Bottom sheet */
+.map-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 550;
+  background: var(--bg);
+  border-top: 1px solid var(--sep);
+  border-radius: 16px 16px 0 0;
+  max-height: 62%;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.2s ease;
+}
+
+.map-sheet.collapsed {
+  transform: translateY(calc(100% - 34px));
+}
+
+.map-sheet-handle {
+  align-self: center;
+  background: none;
+  border: none;
+  color: var(--hint);
+  font-size: 14px;
+  padding: 6px 24px;
+  cursor: pointer;
+}
+
+.map-sheet-body {
+  overflow-y: auto;
+  padding: 0 14px calc(14px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.map-sheet-title {
+  margin: 0;
+  font-size: 16px;
+}
+
+.map-counters {
+  display: flex;
+  gap: 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.map-out-queues {
+  font-size: 13px;
+  color: var(--hint);
+}
+
+.map-legend {
+  display: flex;
+  gap: 14px;
+  font-size: 13px;
+  color: var(--hint);
+}
+
+.map-legend .dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.map-legend .dot.power {
+  background: #F6C945;
+}
+
+.map-legend .dot.out {
+  background: #e53935;
+}
+
+.map-time {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.map-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.map-slider-row input[type='range'] {
+  flex: 1 1 auto;
+  accent-color: var(--accent);
+}
+
+.map-slider-label {
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  min-width: 46px;
+  text-align: right;
+}
+
+.map-play-row {
+  display: flex;
+  gap: 8px;
+}
+
+.map-layers {
+  display: flex;
+  gap: 8px;
+}
+
+.map-geo-note {
+  font-size: 12px;
+  color: var(--hint);
+}
+
+.map-footer-note {
+  font-size: 11px;
+  color: var(--hint);
+  margin: 0;
+}

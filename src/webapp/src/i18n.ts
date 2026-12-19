@@ -57,6 +57,35 @@ export type Dict = {
   saveError: string;
   limit10: string; // «Максимум 10 адрес»
   exactMark: string; // «✓»
+  // Етап 9: «Карта» (§11.2)
+  mapTitle: string; // «Карта відключень Запоріжжя»
+  mapToday: (time: string, updated: string) => string; // «Сьогодні, 12:38 · за графіком ЗОЕ (оновлено 00:49)»
+  mapNoSchedule: string; // «Графіка на сьогодні ще немає»
+  cntOut: (n: string) => string; // «🔴 2 204 без світла»
+  cntPower: (n: string) => string; // «🟡 1 829 зі світлом»
+  outQueues: (list: string) => string; // «Вимкнені черги: 1.2, 3.2…»
+  playDay: string; // «▶ Програти день»
+  stopDay: string; // «⏸ Пауза»
+  nowBtn: string; // «⏮ Зараз»
+  legendOut: string; // «Немає світла»
+  legendPower: string; // «Є світло»
+  legendOsm: string; // «Немає в списках ЗОЕ»
+  layerLights: string; // «💡 Світло»
+  layerQueues: string; // «🎨 Черги»
+  mapSearchPlaceholder: string; // «Вулиця і будинок, напр. Соборний 150»
+  mapFullscreen: string; // «Карта на весь екран»
+  mapGeolocate: string; // «Моє розташування»
+  mapNoResults: string; // «Нічого не знайдено»
+  mapSaveAddr: string; // «Зберегти адресу»
+  mapSaved: string; // «✅ Збережено»
+  mapOsmNote: string; // «Ці будинки немає в списках ЗОЕ — черга невідома»
+  mapLoadError: string; // «Не вдалося завантажити дані мапи»
+  mapUpdated: (time: string) => string; // «оновлено 00:49»
+  mapGeocoded: (a: number, b: number) => string; // «19 905 з 19 905 будинків з координатами»
+  mapQueueUnknown: string; // «невідома»
+  queue21Hint: string; // «У місті немає житлових адрес цієї черги»
+  mapFooter: string; // © OpenStreetMap + застереження (§11.2)
+  mapBack: string; // «← Розклад»
   // Усі черги
   allQueuesTitle: string; // «Усі черги, сьогодні»
   // Завтра без графіка (§11.1, точний текст ТЗ)
@@ -127,6 +156,36 @@ export const uk: Dict = {
   saveError: 'Не вдалося зберегти адресу',
   limit10: 'Максимум 10 адрес — спершу видаліть зайву',
   exactMark: '✓',
+  mapTitle: 'Карта відключень Запоріжжя',
+  mapToday: (time, updated) =>
+    updated ? `Сьогодні, ${time} · за графіком ЗОЕ (оновлено ${updated})` : `Сьогодні, ${time} · за графіком ЗОЕ`,
+  mapNoSchedule: 'Графіка на сьогодні ще немає',
+  cntOut: (n) => `🔴 ${n} без світла`,
+  cntPower: (n) => `🟡 ${n} зі світлом`,
+  outQueues: (list) => `Вимкнені черги: ${list}`,
+  playDay: '▶ Програти день',
+  stopDay: '⏸ Пауза',
+  nowBtn: '⏮ Зараз',
+  legendOut: 'Немає світла',
+  legendPower: 'Є світло',
+  legendOsm: 'Немає в списках ЗОЕ',
+  layerLights: '💡 Світло',
+  layerQueues: '🎨 Черги',
+  mapSearchPlaceholder: 'Вулиця і будинок, напр. Соборний 150',
+  mapFullscreen: 'Карта на весь екран',
+  mapGeolocate: 'Моє розташування',
+  mapNoResults: 'Нічого не знайдено',
+  mapSaveAddr: 'Зберегти адресу',
+  mapSaved: '✅ Збережено',
+  mapOsmNote: 'Ці будинки немає в списках ЗОЕ — черга невідома',
+  mapLoadError: 'Не вдалося завантажити дані мапи',
+  mapUpdated: (time) => `оновлено ${time}`,
+  mapGeocoded: (a, b) => `${a.toLocaleString('uk-UA')} з ${b.toLocaleString('uk-UA')} будинків з координатами`,
+  mapQueueUnknown: 'невідома',
+  queue21Hint: 'У місті немає житлових адрес цієї черги',
+  mapFooter:
+    'Будинки й вулиці © OpenStreetMap, черги зі списків адрес ЗОЕ. Карта показує графік, а не фактичний стан мережі.',
+  mapBack: '← Розклад',
   allQueuesTitle: 'Усі черги, сьогодні',
   tomorrowNoneHead:
     'Офіційного графіка ще немає. ЗОЕ зазвичай публікує його напередодні між 19:30 і 22:00, і я одразу надішлю.',
@@ -195,6 +254,36 @@ export const ru: Dict = {
   saveError: 'Не удалось сохранить адрес',
   limit10: 'Максимум 10 адресов — сперва удалите лишний',
   exactMark: '✓',
+  mapTitle: 'Карта отключений Запорожья',
+  mapToday: (time, updated) =>
+    updated ? `Сегодня, ${time} · по графику ЗОЭ (обновлено ${updated})` : `Сегодня, ${time} · по графику ЗОЭ`,
+  mapNoSchedule: 'Графика на сегодня ещё нет',
+  cntOut: (n) => `🔴 ${n} без света`,
+  cntPower: (n) => `🟡 ${n} со светом`,
+  outQueues: (list) => `Выключенные очереди: ${list}`,
+  playDay: '▶ Проиграть день',
+  stopDay: '⏸ Пауза',
+  nowBtn: '⏮ Сейчас',
+  legendOut: 'Нет света',
+  legendPower: 'Есть свет',
+  legendOsm: 'Нет в списках ЗОЭ',
+  layerLights: '💡 Свет',
+  layerQueues: '🎨 Очереди',
+  mapSearchPlaceholder: 'Улица и дом, напр. Соборный 150',
+  mapFullscreen: 'Карта на весь экран',
+  mapGeolocate: 'Моё расположение',
+  mapNoResults: 'Ничего не найдено',
+  mapSaveAddr: 'Сохранить адрес',
+  mapSaved: '✅ Сохранено',
+  mapOsmNote: 'Этих домов нет в списках ЗОЭ — очередь неизвестна',
+  mapLoadError: 'Не удалось загрузить данные карты',
+  mapUpdated: (time) => `обновлено ${time}`,
+  mapGeocoded: (a, b) => `${a.toLocaleString('ru-RU')} из ${b.toLocaleString('ru-RU')} домов с координатами`,
+  mapQueueUnknown: 'неизвестна',
+  queue21Hint: 'В городе нет жилых адрес этой очереди',
+  mapFooter:
+    'Дома и улицы © OpenStreetMap, очереди из списков адресов ЗОЭ. Карта показывает график, а не фактическое состояние сети.',
+  mapBack: '← Расписание',
   allQueuesTitle: 'Все очереди, сегодня',
   tomorrowNoneHead:
     'Официального графика ещё нет. ЗОЕ обычно публикует его накануне между 19:30 и 22:00, и я сразу пришлю.',

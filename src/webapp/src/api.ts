@@ -50,6 +50,35 @@ export type SearchMatch = {
   city: string;
 };
 
+// --- Етап 9: «Карта» (§11.2) ---------------------------------------------------------------------
+
+/** Компактний кортеж будинку: [індекс вулиці, номер, широта, довгота, індекс черги]. */
+export type MapHouse = [streetIdx: number, house: string, lat: number, lng: number, queueIdx: number];
+
+/** Інтервал відключення для черги (як у розкладі). */
+export type MapQueueRanges = Record<QueueId, TimeRange[]>;
+
+export type MapDataResponse = {
+  date: string | null; // 'YYYY-MM-DD' (Europe/Kyiv); null — графіка ще немає (§14.3)
+  updatedAt: string | null;
+  stale: boolean;
+  source: string | null;
+  minute: number; // хвилина доби, для якої пораховані counters (Київ)
+  mapStyleUrl: string | null; // OpenFreeMap-стиль за темою (§11.4)
+  queues: Partial<MapQueueRanges>;
+  counters: { out: number; power: number }; // «зараз»
+  streets: string[]; // назви вулиць (індекси → houses)
+  houses: MapHouse[];
+  housesTotal: number; // всього будинків у списках ЗОЕ
+  geocoded: number; // з них з координатами
+};
+
+export type MapStatusResponse = {
+  minute: number;
+  date: string | null;
+  counters: { out: number; power: number };
+};
+
 /** Помилка API у форматі сервера {error:{code,message}}. */
 export class ApiError extends Error {
   readonly code: string;
@@ -111,4 +140,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ queue, enabled }),
     }),
+
+  // --- Етап 9: «Карта» -------------------------------------------------------------------------------
+  mapData: (): Promise<MapDataResponse> => apiFetch('/api/map/data'),
+
+  mapStatus: (minute?: number): Promise<MapStatusResponse> =>
+    apiFetch(minute === undefined ? '/api/map/status' : `/api/map/status?minute=${minute}`),
 };

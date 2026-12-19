@@ -368,8 +368,9 @@ describe('«Карта» API (Етап 9, ТЗ §11.2)', () => {
     expect(r.status).toBe(200);
     expect(r.headers.get('cache-control')).toContain('max-age');
     const b = r.body as {
-      date: string;
-      updatedAt: string;
+      date: string | null;
+      updatedAt: string | null;
+      minute: number;
       mapStyleUrl: string;
       queues: Record<string, { start: string; end: string }[]>;
       counters: { out: number; power: number };
@@ -381,6 +382,8 @@ describe('«Карта» API (Етап 9, ТЗ §11.2)', () => {
     // date = фактична сьогоднішня дата Europe/Kyiv (фейк емілює BD-рядки).
     expect(b.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(b.updatedAt).toBe('13:45');
+    expect(b.minute).toBeGreaterThanOrEqual(0);
+    expect(b.minute).toBeLessThanOrEqual(1439);
     expect(b.mapStyleUrl).toBe('https://tiles.openfreemap.org/styles/dark');
     expect(b.queues['5.2']).toEqual([{ start: '04:00', end: '08:00' }]);
     // Обидва фейкові будинки геокодовані; координати — поблизу точки вулиці.

@@ -2,7 +2,7 @@
 // (/api/me + графіки сьогодні/завтра), вкладки, чіпи черг, оновлення годинника,
 // тема з Telegram. Оновлення графіка — кожні 60 с (API кешує 20 с).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   ApiError,
@@ -24,6 +24,9 @@ import AllQueues from './components/AllQueues';
 import TomorrowEmpty from './components/TomorrowEmpty';
 import Addresses from './components/Addresses';
 import Footer from './components/Footer';
+
+// Етап 9: «Карта» — важчий бандл (Leaflet+MapLibre), тому lazy + окремий чанк.
+const MapView = lazy(() => import('./components/MapView'));
 
 const LANG_KEY = 'svitlo-lang';
 /** Інтервал фонового оновлення графіка, мс (API-кеш 20 с, не частішаємо). */
@@ -165,6 +168,19 @@ export default function App() {
     [todaySched],
   );
   const subscribed = queue !== null && (me?.settings.queues.includes(queue) ?? false);
+
+  // Етап 9: окремий екран «Карта» (?screen=map або #map) — без основного
+  // інтерфейсу, власний завантажений чанк і власні стани.
+  const isMapScreen =
+    new URLSearchParams(window.location.search).get('screen') === 'map' ||
+    window.location.hash === '#map';
+  if (isMapScreen) {
+    return (
+      <Suspense fallback={<div className="app loading-screen">{d.loading}</div>}>
+        <MapView lang={lang} />
+      </Suspense>
+    );
+  }
 
   if (!me && !error) {
     return <div className="app loading-screen">{d.loading}</div>;

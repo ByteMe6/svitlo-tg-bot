@@ -379,12 +379,14 @@ export function createApiRouter(deps: ApiDeps): Router {
 
     // Лічильники «зараз» рахує сервер (§11.2: 🔴/🟡); для таймлайна
     // фронтенд перераховує сам із queues, цей запит — для початкового стану.
-    const counters = countByQueueStatus(housesByQueue, nowKyivMinute(), day);
+    const minute = nowKyivMinute();
+    const counters = countByQueueStatus(housesByQueue, minute, day);
 
     const payload = schedulePayload(day);
     res.set('Cache-Control', 'public, max-age=20');
     res.json({
       ...payload,
+      minute,
       mapStyleUrl: deps.mapStyleUrl ?? null,
       counters,
       streets,
