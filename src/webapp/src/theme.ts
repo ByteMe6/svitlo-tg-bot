@@ -82,7 +82,7 @@ export function applyTheme(): Theme {
 
   const accent = pick('button_color', fb.accent);
   const danger = pick('destructive_text_color', fb.danger);
-  const outageArc = light ? '#FFFFFF' : '#1F1F1F'; // §11.4, фіксована палітра
+  const outageArc = light ? '#FFFFFF' : '#111111'; // §11.4 (еталон оригіналу — майже чорний)
 
   const root = document.documentElement;
   const vars: Record<string, string> = {

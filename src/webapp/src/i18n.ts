@@ -21,6 +21,7 @@ export type Dict = {
   fromTo: (a: string, b: string) => string; // «з 15:00 до 20:00»
   outageIn: (dur: string) => string; // «відключення через 2 год 27 хв»
   lightIn: (dur: string) => string; // «світло через …»
+  stillLeft: (dur: string) => string; // «ще …» (залишилось під час відключення)
   lightAllDay: string; // «світло весь день»
   updatedZoe: (t: string) => string; // «Оновлено ЗОЕ о 00:49»
   staleBanner: (t: string) => string; // §14.2
@@ -124,6 +125,7 @@ export const uk: Dict = {
   fromTo: (a, b) => `з ${a} до ${b}`,
   outageIn: (dur) => `відключення через ${dur}`,
   lightIn: (dur) => `світло через ${dur}`,
+  stillLeft: (dur) => `ще ${dur}`,
   lightAllDay: 'світло весь день',
   updatedZoe: (t) => `Оновлено ЗОЕ о ${t}`,
   staleBanner: (t) => `⚠️ Дані можуть бути застарілими (останнє оновлення ${t})`,
@@ -218,11 +220,12 @@ export const ru: Dict = {
   tomorrow: 'Завтра',
   tomorrowNoSchedule: 'Завтра графика ещё нет',
   lightIs: 'Свет есть',
-  noLight: 'Нет света',
+  noLight: 'Света нет',
   until: (t) => `до ${t}`,
   fromTo: (a, b) => `с ${a} до ${b}`,
   outageIn: (dur) => `отключение через ${dur}`,
   lightIn: (dur) => `свет через ${dur}`,
+  stillLeft: (dur) => `ещё ${dur}`,
   lightAllDay: 'свет весь день',
   updatedZoe: (t) => `Обновлено ЗОЕ о ${t}`,
   staleBanner: (t) => `⚠️ Данные могут быть устаревшими (последнее обновление ${t})`,

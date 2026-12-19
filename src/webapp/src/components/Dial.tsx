@@ -116,7 +116,7 @@ export default function Dial({ ranges, cancelledRanges = [], nowMin, d, animateK
   } else if (st.current) {
     // Як в оригіналі: під час відключення — «до HH:MM» (коли повернеться світло).
     line2 = d.until(st.current.end);
-    line3 = d.lightIn(fmtDuration(hhmmToMin(st.current.end) - nowMin, d));
+    line3 = d.stillLeft(fmtDuration(hhmmToMin(st.current.end) - nowMin, d));
   }
 
   // Годинні насічки (кожні 15°), крім 00/06/12/18 — там довші білі риски.
