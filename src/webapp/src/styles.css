@@ -18,35 +18,43 @@ body,
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
   font-size: 15px;
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
   overscroll-behavior-y: contain;
 }
 
-.app {
+.page {
   min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Шапка — на всю ширину екрана (як в оригіналі), контент — вузька колонка. */
+.app-header {
+  font-size: 19px;
+  font-weight: 700;
+  padding: 12px 16px 0;
+  max-width: 100%;
+}
+
+.app {
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 12px 12px calc(24px + env(safe-area-inset-bottom, 0px));
-  max-width: 560px;
+  max-width: 472px;
   margin: 0 auto;
+  flex: 1 1 auto;
 }
 
 .loading-screen {
   align-items: center;
   justify-content: center;
   color: var(--hint);
-}
-
-/* --- шапка ---------------------------------------------------------------- */
-
-.app-header {
-  font-size: 17px;
-  font-weight: 700;
-  padding: 4px 2px 0;
 }
 
 .app-bolt {
@@ -88,30 +96,31 @@ body {
   background: var(--bg2);
   color: var(--text);
   border-radius: 999px;
-  padding: 6px 14px;
+  padding: 6px 15px;
+  font-family: inherit;
   font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
   transition: background 120ms, color 120ms;
 }
 
 .chip.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-  font-weight: 600;
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+  font-weight: 700;
 }
 
-.chip-seg {
-  display: flex;
+.chip-link {
   flex: 0 0 auto;
-  border: 1px solid var(--sep);
-  border-radius: 999px;
-  overflow: hidden;
-}
-
-.chip.seg {
+  background: none;
   border: none;
-  border-radius: 0;
+  color: var(--light-arc);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 6px 8px;
+  cursor: pointer;
 }
 
 .chips-hint {
@@ -130,35 +139,38 @@ body {
 
 .day-tab {
   flex: 1;
-  background: var(--bg2);
+  background: transparent;
   border: 1px solid var(--sep);
   color: var(--text);
   border-radius: 12px;
-  padding: 10px 8px;
-  font-size: 14px;
+  padding: 11px 8px;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 500;
   cursor: pointer;
 }
 
 .day-tab.active {
-  border-color: var(--accent);
-  box-shadow: inset 0 -2px 0 var(--accent);
-  font-weight: 600;
+  background: var(--bg2);
+  border-color: var(--bg2);
 }
 
 .day-date {
   color: var(--hint);
+  font-size: 13px;
   font-weight: 400;
 }
 
 .day-tab.active .day-date {
-  color: var(--text);
+  color: var(--hint);
 }
 
 /* --- циферблат ------------------------------------------------------------------ */
 
 .dial-wrap {
   position: relative;
-  width: min(86vw, 330px);
+  width: 330px;
+  max-width: 100%;
   margin: 2px auto 0;
 }
 
@@ -184,7 +196,7 @@ body {
 
 .dial-mark {
   fill: var(--hint);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -202,15 +214,16 @@ body {
   justify-content: center;
   text-align: center;
   pointer-events: none;
-  padding: 0 20%;
+  padding: 0 16%;
 }
 
 .dial-status {
-  font-size: 27px;
+  font-size: 29px;
   font-weight: 800;
   line-height: 1.15;
   letter-spacing: -0.01em;
   color: var(--text);
+  white-space: nowrap;
 }
 
 .dial-status.ok,
@@ -219,9 +232,9 @@ body {
 }
 
 .dial-line2 {
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 500;
-  margin-top: 6px;
+  margin-top: 7px;
 }
 
 .dial-line3 {
@@ -229,6 +242,7 @@ body {
   color: var(--hint);
   margin-top: 4px;
   line-height: 1.35;
+  max-width: 82%;
 }
 
 .updated-line {
@@ -242,9 +256,9 @@ body {
 
 .card {
   background: var(--bg2);
-  border: 1px solid var(--sep);
+  border: 1px solid transparent;
   border-radius: 14px;
-  padding: 12px 14px;
+  padding: 4px 16px;
 }
 
 .card-title {
@@ -253,12 +267,30 @@ body {
   font-weight: 600;
 }
 
+.section-title {
+  margin: 0 0 -4px 2px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--hint);
+}
+
 .hint {
   color: var(--hint);
-  margin: 4px 0;
+  margin: 10px 0;
+  font-size: 15px;
 }
 
 /* --- список інтервалів --------------------------------------------------------------- */
+
+.intervals-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.intervals-card {
+  padding: 0 16px;
+}
 
 .intervals {
   list-style: none;
@@ -269,8 +301,9 @@ body {
 .interval {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: 8px;
-  padding: 7px 2px;
+  padding: 15px 0;
   border-bottom: 1px solid var(--sep);
 }
 
@@ -278,22 +311,38 @@ body {
   border-bottom: none;
 }
 
-.interval.active .interval-range {
-  color: var(--danger);
-  font-weight: 600;
-}
-
 .interval-range {
+  font-size: 19px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
+  color: var(--text);
 }
 
 .interval-label {
   color: var(--hint);
+  font-size: 13px;
   white-space: nowrap;
+}
+
+.interval.active .interval-range {
+  color: var(--text);
 }
 
 .interval.active .interval-label {
   color: var(--text);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.interval.cancelled .interval-range {
+  color: var(--hint);
+  text-decoration: line-through;
+  opacity: 0.8;
+}
+
+.interval.cancelled .interval-label {
+  color: #2dd4bf;
+  font-weight: 600;
 }
 
 .empty-state {
@@ -301,7 +350,7 @@ body {
   align-items: center;
   gap: 8px;
   color: var(--hint);
-  padding: 6px 2px;
+  padding: 12px 2px;
 }
 
 .empty-state .check {
@@ -314,11 +363,24 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
+  padding: 14px 16px;
 }
 
 .sub-text {
   flex: 1;
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.sub-row .btn {
+  background: none;
+  border: none;
+  color: var(--light-arc);
+  font-weight: 700;
+  font-size: 15px;
+  padding: 6px 0;
+  flex: 0 0 auto;
 }
 
 /* --- кнопки ------------------------------------------------------------------------------ */
@@ -329,6 +391,7 @@ body {
   color: var(--text);
   border-radius: 10px;
   padding: 9px 14px;
+  font-family: inherit;
   font-size: 14px;
   cursor: pointer;
   text-decoration: none;
@@ -366,49 +429,105 @@ body {
 
 /* --- адреси ---------------------------------------------------------------------------------- */
 
-.addr-card {
-  border-top: 1px solid var(--sep);
-  padding: 10px 0;
+.addresses-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.addr-card:first-of-type {
-  border-top: none;
-  padding-top: 0;
+.addr-list {
+  padding: 14px 16px;
+}
+
+.addr-card {
+  position: relative;
+  padding: 0 0 14px;
+}
+
+.addr-card + .addr-card {
+  border-top: 1px solid var(--sep);
+  padding-top: 14px;
+}
+
+.addr-card:last-child {
+  padding-bottom: 0;
 }
 
 .addr-head {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
   flex-wrap: wrap;
+  padding-right: 64px;
 }
 
 .addr-label {
-  font-weight: 600;
-}
-
-.addr-queue {
-  color: var(--accent);
-  font-size: 13px;
+  font-weight: 700;
+  font-size: 17px;
 }
 
 .addr-street {
   color: var(--hint);
-  margin-top: 2px;
+  font-size: 15px;
+  line-height: 1.4;
+  margin-top: 4px;
+  padding-right: 40px;
 }
 
 .addr-warn {
-  color: var(--danger);
-  font-size: 13px;
+  color: var(--hint);
+  font-size: 14px;
+  line-height: 1.4;
   margin-top: 4px;
 }
 
-.addr-actions {
+.addr-icons {
+  position: absolute;
+  right: 0;
+  top: 18px;
   display: flex;
-  gap: 8px;
-  margin-top: 8px;
-  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.icon-btn {
+  background: none;
+  border: none;
+  padding: 2px;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.addr-edit-row {
+  margin-top: 10px;
+}
+
+.addr-footer-actions {
+  display: flex;
   align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  padding-left: 2px;
+}
+
+.btn.why-btn {
+  background: #806a2b;
+  border-color: #806a2b;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 11px 16px;
+}
+
+.btn.add-ghost {
+  background: none;
+  border: none;
+  color: var(--light-arc);
+  font-size: 15px;
+  font-weight: 700;
+  padding: 8px 6px;
 }
 
 .confirm {
@@ -427,6 +546,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding: 12px 16px;
 }
 
 .input {
@@ -476,43 +596,51 @@ body {
 
 /* --- усі черги (смужки) ---------------------------------------------------------------------------- */
 
-.strips {
+.allqueues-section {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
+.allqueues-card {
+  padding: 12px 14px;
+}
+
+.strips {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
 .strip-row {
   display: grid;
-  grid-template-columns: 84px 1fr;
-  grid-template-rows: auto auto;
-  gap: 2px 10px;
+  grid-template-columns: 34px 1fr;
   align-items: center;
+  gap: 8px;
   background: none;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  padding: 6px 6px;
+  border: none;
+  padding: 3px 0;
   cursor: pointer;
   color: var(--text);
   text-align: left;
-}
-
-.strip-row.active {
-  border-color: var(--accent);
+  font-family: inherit;
 }
 
 .strip-name {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
+}
+
+.strip-row.active .strip-name {
+  text-decoration: underline;
 }
 
 .strip-track {
   position: relative;
   height: 12px;
-  border-radius: 6px;
+  border-radius: 2px;
   overflow: hidden;
-  border: 1px solid var(--sep);
 }
 
 .strip-light {
@@ -538,9 +666,13 @@ body {
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
 }
 
-.strip-ranges {
-  grid-column: 2;
-  font-size: 12px;
+.strip-axis {
+  display: flex;
+  justify-content: space-between;
+  padding-left: 42px;
+  padding-right: 2px;
+  margin-top: 2px;
+  font-size: 11px;
   color: var(--hint);
   font-variant-numeric: tabular-nums;
 }
@@ -568,8 +700,13 @@ body {
 }
 
 .btn.support {
-  border-color: var(--light-arc);
+  border-color: transparent;
+  background: var(--bg2);
   color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 10px 18px;
 }
 
 .footer-note {
@@ -598,7 +735,7 @@ body {
 }
 
 .lang.active {
-  color: var(--accent);
+  color: var(--text);
 }
 
 .lang-dot {

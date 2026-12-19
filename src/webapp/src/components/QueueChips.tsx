@@ -1,6 +1,7 @@
 // Горизонтальні чіпи черг (ТЗ §11.1): спочатку «мої» черги, далі перемикач
 // режимів «Лише мої» / «Усі черги». У режимі «Усі черги» — усі 12 чіпів
-// 1.1…6.2. Активний чіп — залитий акцентом.
+// 1.1…6.2. Візуал як в оригіналі: активний чіп — світла пігулка з темним
+// текстом, перемикач — акцентний текст без рамки.
 
 import type { QueueId } from '../api';
 import type { Dict } from '../i18n';
@@ -22,24 +23,6 @@ export default function QueueChips({ mode, onMode, myQueues, selected, onSelect,
   const list = mode === 'all' ? ALL_QUEUES : myQueues;
   return (
     <div className="chips-row" role="tablist" aria-label={d.allQueues}>
-      <div className="chip-seg">
-        <button
-          type="button"
-          className={mode === 'mine' ? 'chip seg active' : 'chip seg'}
-          aria-pressed={mode === 'mine'}
-          onClick={() => onMode('mine')}
-        >
-          {d.onlyMine}
-        </button>
-        <button
-          type="button"
-          className={mode === 'all' ? 'chip seg active' : 'chip seg'}
-          aria-pressed={mode === 'all'}
-          onClick={() => onMode('all')}
-        >
-          {d.allQueues}
-        </button>
-      </div>
       {list.map((q) => (
         <button
           key={q}
@@ -54,6 +37,14 @@ export default function QueueChips({ mode, onMode, myQueues, selected, onSelect,
       {mode === 'mine' && myQueues.length === 0 && (
         <span className="chips-hint">{d.noMineHint}</span>
       )}
+      <button
+        type="button"
+        className="chip-link"
+        aria-pressed={mode === 'all'}
+        onClick={() => onMode(mode === 'mine' ? 'all' : 'mine')}
+      >
+        {mode === 'mine' ? d.allQueues : d.onlyMine}
+      </button>
     </div>
   );
 }

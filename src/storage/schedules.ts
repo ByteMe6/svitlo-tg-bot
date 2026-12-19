@@ -1,24 +1,65 @@
 // Історія графіків (ТЗ §2.2 schedules): upsert отриманих днів + читання
-// для карток/статистики. Історія не видаляється.
+// для карток/статистики. Історія не видаляється. Скасовані протягом дня
+// інтервали тримаємо в cancelled_json (як в оригінальному боті).
 
 import type { Pool } from 'pg';
 import type { DaySchedule, QueueId, TimeRange } from '../model/types.js';
 import { logger } from '../logger.js';
+
+const rangeKey = (r: TimeRange): string => `${r.start}-${r.end}`;
+
+/**
+ * Оновити перелік скасованих інтервалів: додаємо ті, що були в старому
+ * графіку й зникли в новому; прибираємо ті, що повернулися в новий графік.
+ * Чиста функція — легко тестувати.
+ */
+export function mergeCancelledRanges(
+  oldRanges: TimeRange[],
+  newRanges: TimeRange[],
+  oldCancelled: TimeRange[],
+): TimeRange[] {
+  const nextKeys = new Set(newRanges.map(rangeKey));
+  const merged = new Map<string, TimeRange>();
+  for (const r of oldCancelled) {
+    if (!nextKeys.has(rangeKey(r))) merged.set(rangeKey(r), r);
+  }
+  const oldKeys = new Set(oldRanges.map(rangeKey));
+  for (const r of oldRanges) {
+    const k = rangeKey(r);
+    if (!oldKeys.has(k)) continue;
+    if (!nextKeys.has(k)) merged.set(k, r);
+  }
+  return [...merged.values()].sort((a, b) => a.start.localeCompare(b.start));
+}
 
 /** Upsert графіків на дні (по одному рядку на чергу). */
 export async function saveDaySchedules(pool: Pool, days: DaySchedule[]): Promise<void> {
   for (const day of days) {
     for (const [queue, ranges] of Object.entries(day.ranges)) {
       try {
+        const nextRanges = ranges ?? [];
+        const prev = await pool.query(
+          `SELECT ranges_json, cancelled_json FROM schedules WHERE date = $1 AND queue_id = $2`,
+          [day.date, queue],
+        );
+        const prevRow = prev.rows[0] as
+          | { ranges_json?: TimeRange[]; cancelled_json?: TimeRange[] }
+          | undefined;
+        const cancelled = mergeCancelledRanges(
+          prevRow?.ranges_json ?? [],
+          nextRanges,
+          prevRow?.cancelled_json ?? [],
+        );
         await pool.query(
-          `INSERT INTO schedules (date, queue_id, ranges_json, source, updated_at, fetched_at)
-           VALUES ($1, $2, $3::jsonb, $4, $5, now())
+          `INSERT INTO schedules (date, queue_id, ranges_json, cancelled_json, source, updated_at, fetched_at)
+           VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, $6, now())
            ON CONFLICT (date, queue_id) DO UPDATE
              SET ranges_json = EXCLUDED.ranges_json,
+                 cancelled_json = EXCLUDED.cancelled_json,
                  source = EXCLUDED.source,
                  updated_at = EXCLUDED.updated_at,
                  fetched_at = now()`,
-          [day.date, queue, JSON.stringify(ranges ?? []), day.source, day.updatedAt],
+          [day.date, queue, JSON.stringify(nextRanges), JSON.stringify(cancelled), day.source, day.updatedAt],
         );
       } catch (err) {
         logger.error({ err: String(err), date: day.date, queue }, 'не вдалося зберегти графік');
@@ -30,28 +71,32 @@ export async function saveDaySchedules(pool: Pool, days: DaySchedule[]): Promise
 /** Цілий день (усі черги одним DaySchedule) або null. */
 export async function loadDaySchedule(pool: Pool, date: string): Promise<DaySchedule | null> {
   const { rows } = await pool.query(
-    `SELECT queue_id, ranges_json, source, updated_at, fetched_at
+    `SELECT queue_id, ranges_json, cancelled_json, source, updated_at, fetched_at
        FROM schedules WHERE date = $1`,
     [date],
   );
   if (rows.length === 0) return null;
   const ranges: Partial<Record<QueueId, TimeRange[]>> = {};
+  const cancelled: Partial<Record<QueueId, TimeRange[]>> = {};
   let source = '';
   let updatedAt: string | null = null;
   let fetchedAt = new Date(0);
   for (const r of rows as {
     queue_id: string;
     ranges_json: TimeRange[];
+    cancelled_json?: TimeRange[];
     source: string;
     updated_at: string | null;
     fetched_at: Date;
   }[]) {
-    ranges[r.queue_id as QueueId] = r.ranges_json ?? [];
+    const q = r.queue_id as QueueId;
+    ranges[q] = r.ranges_json ?? [];
+    if (r.cancelled_json && r.cancelled_json.length > 0) cancelled[q] = r.cancelled_json;
     source = r.source;
     updatedAt = r.updated_at ?? updatedAt;
     if (r.fetched_at > fetchedAt) fetchedAt = r.fetched_at;
   }
-  return { date, ranges, source, updatedAt, fetchedAt };
+  return { date, ranges, cancelled, source, updatedAt, fetchedAt };
 }
 
 export type HistoryDay = {

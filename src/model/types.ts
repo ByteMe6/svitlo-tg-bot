@@ -28,6 +28,8 @@ export type DaySchedule = {
   /** 'HH:MM' з позначки «оновлено» у джерелі; null якщо немає */
   updatedAt: string | null;
   ranges: Partial<Record<QueueId, TimeRange[]>>;
+  /** Інтервали, скасовані сьогодні (були в попередній версії графіка). */
+  cancelled?: Partial<Record<QueueId, TimeRange[]>>;
   /** 'zoe_site' | 'zoe_channel' (ТЗ §2.2) */
   source: string;
   fetchedAt: Date;

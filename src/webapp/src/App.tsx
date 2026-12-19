@@ -161,6 +161,7 @@ export default function App() {
   const myQueues: QueueId[] = me?.queues ?? [];
   const sched = day === 'today' ? todaySched : tomorrowSched;
   const ranges: TimeRange[] = queue && sched ? (sched.queues[queue] ?? []) : [];
+  const cancelledRanges: TimeRange[] = queue && sched ? (sched.cancelled?.[queue] ?? []) : [];
   const todayHadOutage = useMemo(
     () =>
       todaySched !== null &&
@@ -187,9 +188,9 @@ export default function App() {
   }
 
   return (
-    <div className="app">
+    <div className="page">
       <header className="app-header">{d.appName}</header>
-
+      <div className="app">
       {error && (
         <div className="error-banner" role="alert">
           <span>{error}</span>
@@ -223,6 +224,7 @@ export default function App() {
         <>
           <Dial
             ranges={ranges}
+            cancelledRanges={cancelledRanges}
             nowMin={nowMin}
             d={d}
             animateKey={`${day}:${queue}`}
@@ -234,7 +236,7 @@ export default function App() {
                 ? d.updatedZoe(sched.updatedAt)
                 : ''}
           </div>
-          <IntervalList queue={queue} day={day} ranges={ranges} nowMin={nowMin} d={d} />
+          <IntervalList queue={queue} day={day} ranges={ranges} cancelledRanges={cancelledRanges} nowMin={nowMin} d={d} />
           {day === 'today' && (
             <SubscriptionRow
               queue={queue}
@@ -284,6 +286,7 @@ export default function App() {
         supportUrl={me?.supportUrl ?? null}
         d={d}
       />
+      </div>
     </div>
   );
 }

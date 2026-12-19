@@ -1,7 +1,9 @@
 // «Мої адреси» (ТЗ §11.1): картки 🏠 з чергою та попередженням про неточність,
-// інлайн-перейменування («Назва»), видалення з підтвердженням,
+// інлайн-перейменування (✏️), видалення з підтвердженням (🗑),
 // «🔦 Чому немає світла?» (перехід у бота на екран причин),
 // «➕ Додати адресу» з автокомплітом (GET /api/address/search).
+// Візуал як в оригіналі: заголовок сірий над карткою, іконки праворуч,
+// кнопки «Чому немає світла?» і «Додати адресу» — під карткою.
 
 import { useRef, useState } from 'react';
 import { api, ApiError, type SavedAddress, type SearchMatch } from '../api';
@@ -81,30 +83,42 @@ export default function Addresses({ addresses, botUsername, onMutated, onError, 
   }
 
   return (
-    <section className="card">
-      <h2 className="card-title">{d.myAddresses}</h2>
+    <section className="addresses-section">
+      <h2 className="section-title">{d.myAddresses}</h2>
 
       {addresses.length === 0 && !adding && (
-        <p className="hint">{d.noAddresses}</p>
+        <div className="card">
+          <p className="hint">{d.noAddresses}</p>
+        </div>
       )}
 
-      {addresses.map((a) => (
-        <AddressCard
-          key={a.id}
-          a={a}
-          onMutated={onMutated}
-          onError={onError}
-          onWhy={openWhy}
-          d={d}
-        />
-      ))}
+      {addresses.length > 0 && (
+        <div className="card addr-list">
+          {addresses.map((a) => (
+            <AddressCard
+              key={a.id}
+              a={a}
+              onMutated={onMutated}
+              onError={onError}
+              d={d}
+            />
+          ))}
+        </div>
+      )}
 
-      {!adding ? (
-        <button type="button" className="btn add-btn" onClick={() => setAdding(true)}>
-          {d.addAddress}
-        </button>
-      ) : (
-        <div className="add-form">
+      {!adding && (
+        <div className="addr-footer-actions">
+          <button type="button" className="btn why-btn" onClick={openWhy}>
+            {d.whyNoLight}
+          </button>
+          <button type="button" className="btn add-ghost" onClick={() => setAdding(true)}>
+            {d.addAddress}
+          </button>
+        </div>
+      )}
+
+      {adding && (
+        <div className="card add-form">
           <input
             className="input"
             type="text"
@@ -163,11 +177,10 @@ type CardProps = {
   a: SavedAddress;
   onMutated: () => void;
   onError: (msg: string) => void;
-  onWhy: () => void;
   d: Dict;
 };
 
-function AddressCard({ a, onMutated, onError, onWhy, d }: CardProps) {
+function AddressCard({ a, onMutated, onError, d }: CardProps) {
   const [renaming, setRenaming] = useState(false);
   const [label, setLabel] = useState(a.label);
   const [confirming, setConfirming] = useState(false);
@@ -206,15 +219,38 @@ function AddressCard({ a, onMutated, onError, onWhy, d }: CardProps) {
     <div className="addr-card">
       <div className="addr-head">
         <span className="addr-label">🏠 {a.label}</span>
-        {a.queue && <span className="addr-queue">{d.queueSuffix(a.queue)}</span>}
       </div>
       <div className="addr-street">
-        {a.street}, {a.house}
+        {a.city}, вул. {a.street}, {a.house}
+        {a.queue && ` ${d.queueSuffix(a.queue)}`}
       </div>
       {!a.exact && <div className="addr-warn">{d.inexactWarn}</div>}
 
-      {renaming ? (
-        <div className="add-actions">
+      {!renaming && !confirming && (
+        <div className="addr-icons">
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={d.rename}
+            title={d.rename}
+            onClick={() => setRenaming(true)}
+          >
+            ✏️
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={d.delete}
+            title={d.delete}
+            onClick={() => setConfirming(true)}
+          >
+            🗑️
+          </button>
+        </div>
+      )}
+
+      {renaming && (
+        <div className="add-actions addr-edit-row">
           <input
             className="input"
             type="text"
@@ -234,28 +270,16 @@ function AddressCard({ a, onMutated, onError, onWhy, d }: CardProps) {
             {d.cancel}
           </button>
         </div>
-      ) : (
-        <div className="addr-actions">
-          <button type="button" className="btn small" onClick={() => setRenaming(true)}>
-            {d.rename}
+      )}
+
+      {confirming && (
+        <div className="confirm addr-edit-row">
+          <span>{d.deleteConfirm}</span>
+          <button type="button" className="btn small danger" disabled={busy} onClick={() => void remove()}>
+            {d.delete}
           </button>
-          {confirming ? (
-            <span className="confirm">
-              <span>{d.deleteConfirm}</span>
-              <button type="button" className="btn small danger" disabled={busy} onClick={() => void remove()}>
-                {d.delete}
-              </button>
-              <button type="button" className="btn small" onClick={() => setConfirming(false)}>
-                {d.cancel}
-              </button>
-            </span>
-          ) : (
-            <button type="button" className="btn small danger" onClick={() => setConfirming(true)}>
-              {d.delete}
-            </button>
-          )}
-          <button type="button" className="btn small" onClick={onWhy}>
-            {d.whyNoLight}
+          <button type="button" className="btn small" onClick={() => setConfirming(false)}>
+            {d.cancel}
           </button>
         </div>
       )}

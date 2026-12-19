@@ -76,6 +76,7 @@ function schedulePayload(day: DaySchedule | null) {
       source: null,
       stale: false,
       queues: {} as Record<QueueId, TimeRange[]>,
+      cancelled: {} as Record<QueueId, TimeRange[]>,
     };
   }
   const updatedAt = day.updatedAt ?? hhmmKyiv(day.fetchedAt);
@@ -86,6 +87,7 @@ function schedulePayload(day: DaySchedule | null) {
     source: day.source,
     stale,
     queues: day.ranges,
+    cancelled: day.cancelled ?? {},
   };
 }
 

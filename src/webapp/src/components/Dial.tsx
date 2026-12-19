@@ -65,13 +65,15 @@ export function dialState(ranges: TimeRange[], nowMin: number): DialState {
 
 type Props = {
   ranges: TimeRange[];
+  /** Скасовані сьогодні інтервали — пунктирна бірюзова дуга (як в оригіналі). */
+  cancelledRanges?: TimeRange[];
   nowMin: number;
   d: Dict;
   /** Анімація обертання стрілки при відкритті/зміні вкладки (300 мс). */
   animateKey?: string;
 };
 
-export default function Dial({ ranges, nowMin, d, animateKey }: Props) {
+export default function Dial({ ranges, cancelledRanges = [], nowMin, d, animateKey }: Props) {
   const st = useMemo(() => dialState(ranges, nowMin), [ranges, nowMin]);
 
   // Плавне обертання до поточного часу при відкритті (300 мс, ТЗ §11.1):
@@ -91,6 +93,14 @@ export default function Dial({ ranges, nowMin, d, animateKey }: Props) {
       })),
     [ranges],
   );
+  const cancelledArcs = useMemo(
+    () =>
+      cancelledRanges.map((r, i) => ({
+        key: i,
+        path: arcPath(R, degOf(hhmmToMin(r.start)), degOf(hhmmToMin(r.end))),
+      })),
+    [cancelledRanges],
+  );
 
   // Центр: три рядки тексту.
   let line2 = '';
@@ -104,7 +114,8 @@ export default function Dial({ ranges, nowMin, d, animateKey }: Props) {
       line3 = '';
     }
   } else if (st.current) {
-    line2 = d.fromTo(st.current.start, st.current.end);
+    // Як в оригіналі: під час відключення — «до HH:MM» (коли повернеться світло).
+    line2 = d.until(st.current.end);
     line3 = d.lightIn(fmtDuration(hhmmToMin(st.current.end) - nowMin, d));
   }
 
@@ -130,6 +141,18 @@ export default function Dial({ ranges, nowMin, d, animateKey }: Props) {
         {/* Дуги відключень — темні (§11.4: #1F1F1F / #FFFFFF) */}
         {outageArcs.map((a) => (
           <path key={a.key} d={a.path} fill="none" stroke="var(--outage)" strokeWidth={STROKE} />
+        ))}
+        {/* Скасовані інтервали — пунктирна бірюзова дуга */}
+        {cancelledArcs.map((a) => (
+          <path
+            key={`c${a.key}`}
+            d={a.path}
+            fill="none"
+            stroke="#2dd4bf"
+            strokeWidth={5}
+            strokeDasharray="3 7"
+            strokeLinecap="round"
+          />
         ))}
         {/* Годинні насічки (короткі, приглушені) */}
         {minorTicks.map((h) => {

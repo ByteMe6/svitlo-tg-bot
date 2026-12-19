@@ -40,6 +40,7 @@ export type ScheduleResponse = {
   source: string | null;
   stale: boolean;
   queues: Partial<Record<QueueId, TimeRange[]>>;
+  cancelled?: Partial<Record<QueueId, TimeRange[]>>;
 };
 
 export type SearchMatch = {

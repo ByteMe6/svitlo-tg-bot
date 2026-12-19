@@ -5,7 +5,7 @@
 export type Lang = 'uk' | 'ru';
 
 export type Dict = {
-  appName: string; // «Світло Запоріжжя ⚡» — заголовок (§11.1)
+  appName: string; // «Світло Запоріжжя ⚡ Графік відключень» — заголовок (§11.1)
   // Чіпи черг
   onlyMine: string;
   allQueues: string;
@@ -28,6 +28,7 @@ export type Dict = {
   queueToday: (q: string) => string; // «Черга 5.2, сьогодні»
   queueTomorrow: (q: string) => string;
   past: string; // «минуло»
+  cancelled: string; // «скасовано» (перекреслений інтервал)
   nowStill: (dur: string) => string; // «зараз, ще …»
   inPrefix: (dur: string) => string; // «через …»
   noOutages: (day: string) => string; // «Відключень за графіком … немає»
@@ -110,7 +111,7 @@ export type Dict = {
 };
 
 export const uk: Dict = {
-  appName: 'Світло Запоріжжя ⚡',
+  appName: 'Світло Запоріжжя ⚡ Графік відключень',
   onlyMine: 'Лише мої',
   allQueues: 'Усі черги',
   noMineHint: 'Мої черги не обрані — оберіть нижче',
@@ -129,6 +130,7 @@ export const uk: Dict = {
   queueToday: (q) => `Черга ${q}, сьогодні`,
   queueTomorrow: (q) => `Черга ${q}, завтра`,
   past: 'минуло',
+  cancelled: 'скасовано',
   nowStill: (dur) => `зараз, ще ${dur}`,
   inPrefix: (dur) => `через ${dur}`,
   noOutages: (day) => `Відключень за графіком ${day} немає`,
@@ -145,7 +147,7 @@ export const uk: Dict = {
   queueSuffix: (q) => `· черга ${q}`,
   inexactWarn: '⚠️ Цього будинку немає у списках ЗОЕ, черга може бути неточною.',
   rename: 'Назва',
-  delete: '🗑 Видалити',
+  delete: '🗑️ Видалити',
   deleteConfirm: 'Видалити цю адресу?',
   whyNoLight: '🔦 Чому немає світла?',
   streetPlaceholder: 'Вулиця, напр. Щаслива 5',
@@ -208,7 +210,7 @@ export const uk: Dict = {
 };
 
 export const ru: Dict = {
-  appName: 'Свет Запорожья ⚡',
+  appName: 'Свет Запорожья ⚡ График отключений',
   onlyMine: 'Только мои',
   allQueues: 'Все очереди',
   noMineHint: 'Мои очереди не выбраны — выберите ниже',
@@ -227,6 +229,7 @@ export const ru: Dict = {
   queueToday: (q) => `Очередь ${q}, сегодня`,
   queueTomorrow: (q) => `Очередь ${q}, завтра`,
   past: 'прошло',
+  cancelled: 'отменено',
   nowStill: (dur) => `сейчас, ещё ${dur}`,
   inPrefix: (dur) => `через ${dur}`,
   noOutages: (day) => `Отключений по графику ${day} нет`,
@@ -243,7 +246,7 @@ export const ru: Dict = {
   queueSuffix: (q) => `· очередь ${q}`,
   inexactWarn: '⚠️ Этого дома нет в списках ЗОЕ, очередь может быть неточной.',
   rename: 'Название',
-  delete: '🗑 Удалить',
+  delete: '🗑️ Удалить',
   deleteConfirm: 'Удалить этот адрес?',
   whyNoLight: '🔦 Почему нет света?',
   streetPlaceholder: 'Улица, напр. Щаслива 5',

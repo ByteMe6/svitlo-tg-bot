@@ -152,6 +152,15 @@ CREATE TABLE IF NOT EXISTS osm_building (
 CREATE INDEX IF NOT EXISTS idx_osm_building_latlng ON osm_building (lat, lng);
 `,
   },
+  {
+    // Скасовані інтервали (як в оригінальному боті): інтервал, що зник із
+    // графіка протягом дня, лишається перекресленим у списку й пунктиром
+    // на циферблаті. Якщо інтервал повернувся — прибираємо зі скасованих.
+    version: 5,
+    sql: `
+ALTER TABLE schedules ADD COLUMN IF NOT EXISTS cancelled_json jsonb NOT NULL DEFAULT '[]'::jsonb;
+`,
+  },
 ];
 
 export async function migrate(pool: Pool): Promise<void> {
