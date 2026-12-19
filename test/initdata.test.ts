@@ -35,6 +35,28 @@ describe('validateInitData — валідний підпис', () => {
     expect(res.ok).toBe(true);
   });
 
+  it('приймає підпис за офіційним алгоритмом Telegram (сирий секрет)', () => {
+    // Регресія: раніше секрет HMAC передавався hex-рядком замість сирих байт,
+    // через що справжні initData з Telegram завжди відхилялися (401).
+    const pairs: Record<string, string> = {
+      auth_date: String(AUTH),
+      query_id: 'AAHdF6IQAAAAAN0XohDhrOrc',
+      user: JSON.stringify({ id: 279058397, first_name: 'Vladislav', language_code: 'uk' }),
+    };
+    const body = Object.entries(pairs)
+      .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
+      .join('&');
+    const check = Object.entries(pairs)
+      .map(([k, v]) => `${k}=${v}`)
+      .sort()
+      .join('\n');
+    const secret = createHmac('sha256', 'WebAppData').update(TOKEN).digest();
+    const hash = createHmac('sha256', secret).update(check).digest('hex');
+    const res = validateInitData(`${body}&hash=${hash}`, TOKEN, NOW);
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.data.user.id).toBe(279058397);
+  });
+
   it('приймає ініда́ту на межі 24 год', () => {
     const edge = Math.floor((NOW - INIT_DATA_MAX_AGE_MS) / 1000);
     const data = buildInitData(TOKEN, { id: 7 }, edge);
@@ -99,7 +121,8 @@ describe('validateInitData — погані дані', () => {
       .map(([k, v]) => `${k}=${v}`)
       .sort()
       .join('\n');
-    const secret = createHmac('sha256', 'WebAppData').update(TOKEN).digest('hex');
+    // Секрет — сирі байти (як у Telegram), не hex-рядок.
+    const secret = createHmac('sha256', 'WebAppData').update(TOKEN).digest();
     const hash = createHmac('sha256', secret).update(check).digest('hex');
     expect(validateInitData(`${body}&hash=${hash}`, TOKEN, NOW)).toEqual({
       ok: false,

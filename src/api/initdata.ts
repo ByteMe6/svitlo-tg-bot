@@ -40,6 +40,16 @@ export function dataCheckString(initData: string): string {
   return pairs.sort().join('\n');
 }
 
+/**
+ * secret_key за офіційним алгоритмом Telegram: HMAC-SHA-256(key='WebAppData',
+ * msg=botToken) → СИРІ байти (не hex-рядок!); далі ними підписується
+ * data-check-string. Помилка «hex-рядок як ключ» ламала перевірку справжніх
+ * initData (завжди 401), тому секрет рахуємо саме як Buffer.
+ */
+function webAppSecret(botToken: string): Buffer {
+  return createHmac('sha256', 'WebAppData').update(botToken).digest();
+}
+
 /**_hex-HMAC-SHA-256(secret, message)_. */
 function hmacHex(secret: Buffer | string, message: string): string {
   return createHmac('sha256', secret).update(message).digest('hex');
@@ -83,7 +93,7 @@ export function validateInitData(
     return { ok: false, reason: 'expired' };
   }
 
-  const secret = hmacHex('WebAppData', botToken);
+  const secret = webAppSecret(botToken);
   const expected = hmacHex(secret, dataCheckString(initData));
   if (!safeEqualHex(expected, hash)) return { ok: false, reason: 'bad_signature' };
 
@@ -141,7 +151,7 @@ export function buildInitData(
     .map(([k, v]) => `${k}=${v}`)
     .sort()
     .join('\n');
-  const secret = hmacHex('WebAppData', botToken);
+  const secret = webAppSecret(botToken);
   const hash = hmacHex(secret, check);
   return `${body}&hash=${hash}`;
 }

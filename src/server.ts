@@ -65,6 +65,9 @@ export function startServer(port: number, pool: Pool, deps: ServerDeps): Server 
     }
     const result = validateInitData(initData, deps.botToken);
     if (!result.ok) {
+      // Причину (без самого initData — це чутливий підпис) пишемо в лог,
+      // щоб було видно різницю «не з Telegram» / «прострочено» / «поганий підпис».
+      logger.warn({ reason: result.reason, path: req.path }, 'відхилено initData');
       res
         .status(401)
         .set('Cache-Control', 'no-store')
