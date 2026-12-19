@@ -720,13 +720,13 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
 
   // --- головне меню (§4.3, §9.2) ---------------------------------------------------------
 
-  const MENU: Record<string, 'check' | 'today' | 'tomorrow' | 'addresses' | 'why' | 'more' | 'support' | 'settings' | 'stub'> = {
+  const MENU: Record<string, 'check' | 'today' | 'tomorrow' | 'addresses' | 'why' | 'more' | 'support' | 'settings' | 'map' | 'stub'> = {
     '💡 Перевірити зараз': 'check',
     '📅 Графік сьогодні': 'today',
     '📆 Графік на завтра': 'tomorrow',
     '📍 Мої адреси': 'addresses',
     '🔦 Чому немає світла?': 'why',
-    '🗺 Карта': 'stub',
+    '🗺 Карта': 'map',
     '🔔 Налаштування': 'settings',
     '☰ Ще': 'more',
     '💛 Підтримати': 'support',
@@ -1003,6 +1003,19 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
         case 'settings':
           await screenSettings(ctx);
           return;
+        case 'map': {
+          // §11.2: WebApp-кнопка на екран «Карта» мінізастосунка. Якщо
+          // WEBAPP_BASE_URL не налаштовано — чесна заглушка.
+          const base = config.WEBAPP_BASE_URL.replace(/\/$/, '');
+          if (!base) {
+            await reply(ctx, t.NOT_READY);
+            return;
+          }
+          await reply(ctx, t.MAP_OPEN, {
+            reply_markup: new InlineKeyboard().webApp(t.MAP_OPEN_BTN, `${base}/webapp/?screen=map`),
+          });
+          return;
+        }
         case 'stub':
           await reply(ctx, t.NOT_READY);
           return;
