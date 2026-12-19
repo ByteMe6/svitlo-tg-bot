@@ -1,20 +1,29 @@
-// Циферблат доби (ТЗ §11.1): коло 24 год; жовті дуги — є світло (#F6C945),
+// Циферблат доби (ТЗ §11.1): коло 24 год; жовті дуги — є світло (#FFC23D),
 // темні — відключення (#1F1F1F темна / #FFFFFF світла тема, §11.4);
-// позначки 00/06/12/18/24; біла точка поточного часу; плавне обертання
-// 300 мс при відкритті. Центр: статус + проміжок + зворотний відлік.
+// позначки 00/06/12/18 + годинні насічки; поточний час — біла крапка на колі
+// зі стрілкою; плавне обертання 300 мс при відкритті. Центр: статус + час +
+// зворотний відлік. Геометрія відтворює оригінальний бот (еталонний скриншот):
+// товсте кільце 28, зовнішній радіус 136, внутрішній 108 (у viewBox 330×330).
 
 import { useEffect, useMemo, useState } from 'react';
 import type { TimeRange } from '../api';
 import type { Dict } from '../i18n';
 import { hhmmToMin, minToHhmm, fmtDuration } from '../time';
 
-const R = 100; // радіус дуг (у одиницях viewBox)
-const STROKE = 16; // товщина кільця
-const SIZE = 260; // viewBox SIZE×SIZE, центр у (0,0)
+const R = 122; // середина кільця (між 108 і 136)
+const STROKE = 28; // товщина кільця
+const OUTER = R + STROKE / 2; // 136
+const SIZE = 330; // viewBox SIZE×SIZE, центр у (0,0) — місце під підписи 00/06/12/18
 
 /** Кут (град) для хвилин доби; 0° = верх (00:00), за годинниковою. */
 function degOf(min: number): number {
   return (min / 1440) * 360;
+}
+
+/** Точка на колі радіуса r під кутом a (град; 0° — верх). */
+function polar(r: number, a: number): [number, number] {
+  const t = ((a - 90) * Math.PI) / 180;
+  return [r * Math.cos(t), r * Math.sin(t)];
 }
 
 /** Дуга кільця від a0 до a1 (град) як SVG path; sweep=1 (за годинниковою). */
@@ -26,12 +35,8 @@ function arcPath(r: number, a0: number, a1: number): string {
     const bottom = `A ${r} ${r} 0 1 1 0 ${-r}`;
     return `${top} ${bottom}`;
   }
-  const rad = (a: number): [number, number] => {
-    const t = ((a - 90) * Math.PI) / 180;
-    return [r * Math.cos(t), r * Math.sin(t)];
-  };
-  const [x0, y0] = rad(a0);
-  const [x1, y1] = rad(a1);
+  const [x0, y0] = polar(r, a0);
+  const [x1, y1] = polar(r, a1);
   const large = span > 180 ? 1 : 0;
   return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${large} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
 }
@@ -78,7 +83,6 @@ export default function Dial({ ranges, nowMin, d, animateKey }: Props) {
     return () => cancelAnimationFrame(id);
   }, [nowMin, animateKey]);
 
-  const target = degOf(nowMin);
   const outageArcs = useMemo(
     () =>
       ranges.map((r, i) => ({
@@ -104,12 +108,13 @@ export default function Dial({ ranges, nowMin, d, animateKey }: Props) {
     line3 = d.lightIn(fmtDuration(hhmmToMin(st.current.end) - nowMin, d));
   }
 
-  const marks = [
+  // Годинні насічки (кожні 15°), крім 00/06/12/18 — там довші білі риски.
+  const minorTicks = Array.from({ length: 24 }, (_, h) => h).filter((h) => h % 6 !== 0);
+  const majorMarks = [
     { min: 0, label: '00' },
     { min: 360, label: '06' },
     { min: 720, label: '12' },
     { min: 1080, label: '18' },
-    { min: 1440, label: '24' },
   ];
 
   return (
@@ -126,35 +131,69 @@ export default function Dial({ ranges, nowMin, d, animateKey }: Props) {
         {outageArcs.map((a) => (
           <path key={a.key} d={a.path} fill="none" stroke="var(--outage)" strokeWidth={STROKE} />
         ))}
-        {/* Тонка обводка, щоб білі дуги у світлій темі були видимі */}
-        <circle r={R + STROKE / 2} fill="none" stroke="var(--sep)" strokeWidth={1} />
-        <circle r={R - STROKE / 2} fill="none" stroke="var(--sep)" strokeWidth={1} />
-        {/* Позначки 00/06/12/18/24 */}
-        {marks.map((m) => {
-          const a = ((degOf(m.min) - 90) * Math.PI) / 180;
-          const rr = R + STROKE / 2 + 12;
+        {/* Годинні насічки (короткі, приглушені) */}
+        {minorTicks.map((h) => {
+          const a = degOf(h * 60);
+          const [x0, y0] = polar(OUTER + 2.5, a);
+          const [x1, y1] = polar(OUTER + 7.5, a);
           return (
-            <text
-              key={m.label}
-              x={rr * Math.cos(a)}
-              y={rr * Math.sin(a)}
-              textAnchor="middle"
-              dominantBaseline="central"
-              className="dial-mark"
-            >
-              {m.label}
-            </text>
+            <line
+              key={`t${h}`}
+              x1={x0}
+              y1={y0}
+              x2={x1}
+              y2={y1}
+              className="dial-tick-minor"
+            />
           );
         })}
-        {/* Поточний час: біла точка + хвіст; обертання 300 мс */}
+        {/* Позначки 00/06/12/18: біла риска + сірий підпис */}
+        {majorMarks.map((m) => {
+          const a = degOf(m.min);
+          const [x0, y0] = polar(OUTER + 4, a);
+          const [x1, y1] = polar(OUTER + 12, a);
+          const [lx, ly] = polar(OUTER + 22, a);
+          return (
+            <g key={m.label}>
+              <line x1={x0} y1={y0} x2={x1} y2={y1} className="dial-tick-major" />
+              <text
+                x={lx}
+                y={ly}
+                textAnchor="middle"
+                dominantBaseline="central"
+                className="dial-mark"
+              >
+                {m.label}
+              </text>
+            </g>
+          );
+        })}
+        {/* Поточний час: біла крапка на кільці (з «вирізом» кольору фону) +
+            стрілка всередину; обертання 300 мс */}
         <g
+          className="dial-now"
           style={{
             transform: `rotate(${angle}deg)`,
             transition: 'transform 300ms ease-out',
           }}
         >
-          <line x1={0} y1={-(R - STROKE / 2 - 2)} x2={0} y2={-(R + STROKE / 2 - 4)} stroke="#ffffff" strokeWidth={2.5} strokeLinecap="round" />
-          <circle cx={0} cy={-R} r={5} fill="#ffffff" stroke="rgba(0,0,0,0.35)" strokeWidth={1} />
+          <line
+            x1={0}
+            y1={-(R - 40)}
+            x2={0}
+            y2={-(R - 11)}
+            stroke="#ffffff"
+            strokeWidth={3}
+            strokeLinecap="butt"
+          />
+          <circle
+            cx={0}
+            cy={-R}
+            r={10.5}
+            fill="var(--bg)"
+            stroke="#ffffff"
+            strokeWidth={3}
+          />
         </g>
       </svg>
       <div className="dial-center">

@@ -32,7 +32,7 @@ import { ALL_QUEUES } from './QueueChips';
 
 /** Статусні кольори маркерів: 🔴 немає світла / 🟡 є світло. */
 const COLOR_OUT = '#e53935';
-const COLOR_POWER = '#F6C945';
+const COLOR_POWER = '#FFC23D';
 
 /** 12 кольорів черг для шару «🎨 Черги» — розрізнені відтінки. */
 const QUEUE_COLORS: Record<QueueId, string> = {

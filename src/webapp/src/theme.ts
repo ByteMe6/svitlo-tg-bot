@@ -95,7 +95,7 @@ export function applyTheme(): Theme {
     '--sep': sep,
     '--header': header,
     '--outage': outageArc,
-    '--light-arc': '#F6C945', // жовта «світло» — фіксована (§11.4)
+    '--light-arc': '#FFC23D', // жовта «світло» — фіксована (§11.4)
   };
   for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
   root.dataset.theme = light ? 'light' : 'dark';
