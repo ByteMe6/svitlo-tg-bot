@@ -510,6 +510,15 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     await reply(ctx, t.LANG_SCREEN, { reply_markup: langSwitchKb() });
   });
 
+  // --- /menu: знову показати головну клавіатуру ----------------------------------
+  // Якщо reply-меню «зникло» (згорнулось в Telegram або його замінив інший
+  // keyboard), команда повертає стандартну сітку §4.3.
+  bot.command('menu', async (ctx) => {
+    if (!isPrivate(ctx)) return;
+    const lang = await langOf(ctx);
+    await reply(ctx, getT(lang).MENU_HINT, { reply_markup: mainMenu(lang) });
+  });
+
   // --- /status (§9.15): закріплений живий статус -------------------------------------
 
   /** Пріоритетна черга користувача: черга першої адреси, інакше перша обрана. */

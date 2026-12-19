@@ -42,6 +42,9 @@ export const START_1 = `Привіт! 👋 Я CheckEnergy, стежу за гр�
 
 export const START_2 = 'Меню внизу екрана 👇 Повна довідка: /help';
 
+/** /menu: головну клавітуру можна «втратити» — команда показує її знову. */
+export const MENU_HINT = 'Головне меню — під екраном 👇';
+
 export function startQueuesLine(queues: QueueId[]): string {
   return `Зараз у вас збережені черги: ${queues.join(', ')}.`;
 }
@@ -328,6 +331,7 @@ export function helpText(botUsername: string): string {
 будь-якому чаті надішле графік черги.
 
 🌐 *Мова / Язык:* /lang
+⌨️ *Головне меню зникло?* /menu — показати клавіатуру знову
 
 Дані: офіційний сайт АТ «Запоріжжяобленерго», zoe.com.ua
 

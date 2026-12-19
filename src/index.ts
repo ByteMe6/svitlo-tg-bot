@@ -78,6 +78,7 @@ async function main(): Promise<void> {
   // інакше лишаємо звичайне меню команд.
   await bot.api.setMyCommands([
     { command: 'start', description: 'Почати / головне меню' },
+    { command: 'menu', description: 'Показати головну клавіатуру' },
     { command: 'help', description: 'Як користуватися ботом' },
     { command: 'lang', description: 'Мова / Язык' },
     { command: 'status', description: 'Закріплений статус' },
