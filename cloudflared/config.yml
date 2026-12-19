@@ -1,0 +1,17 @@
+# Cloudflare Tunnel «svitlo.samedy.xyz» → локальний бот (етап 9 деплой).
+# Чому тунель, а не прокидання портів: 80/443 на роутері зайняті іншою
+# машиною (nixserver), а IP хоста динамічний (DHCP по Wi-Fi) — тунель
+# не потребує жодного вхідного порту і стійкий до зміни IP.
+#
+# Облікові дані НЕ в репо: ~/.cloudflared/cert.pem + ~/.cloudflared/<tunnel-id>.json
+# (монтуються в контейнер read-only у docker-compose.yml).
+#
+# Створення (одноразово):
+#   cloudflared tunnel login
+#   cloudflared tunnel create svitlo-webapp
+#   cloudflared tunnel route dns svitlo-webapp svitlo.samedy.xyz
+
+ingress:
+  - hostname: svitlo.samedy.xyz
+    service: http://127.0.0.1:3000 # network_mode: host → це порт бота на хості
+  - service: http_status:404 # усе інше на домені — 404

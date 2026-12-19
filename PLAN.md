@@ -116,9 +116,11 @@
       перейменування, видалення), смужки «Усі черги», «Завтра» без графіка
       (§14.3), футер + UA·RU; тема строго з themeParams (§11.4).
       Тестів 158 (157 + api botUsername); tsc/build чисті; задеплоєно.
-- [ ] **9. WebApp «Карта»** — Leaflet + OpenFreeMap, шари «💡 Світло»/«🎨
-      Черги», чипи черг, таймлайн «Програти день», «Зараз», картка будинку,
-      лічильники, легенда (§11.2).
+- [x] **9. WebApp «Карта»** — Leaflet + MapLibre (OpenFreeMap), чипи черг,
+      таймлайн «Програти день», «Зараз», картка будинку, лічильники, легенда
+      (§11.2); координати вулиць — Nominatim → `street_geo` (міграція 4);
+      ендпоінти `/api/map/data`, `/api/map/status`; деплой — Cloudflare
+      Tunnel `https://svitlo.samedy.xyz` (без прокидання портів).
 - [ ] **10. «Оголошення» A4 + QR** — серверна/клієнтська генерація QR
       (deep-link), друкована версія A4, смужки черг, `POST /api/hit/poster`
       (§11.3), /share-картки.
@@ -136,31 +138,35 @@
 
 ## Поточний статус
 
-**Етапи 1–8 [x] завершено (18.12.2026).** Етап 8: Telegram Mini App
-«Розклад» — фронтенд `src/webapp/` (Vite 6 + React 18) збирається у
-`webapp-dist` і раздається express на `/webapp/` (SPA-fallback); API
-`/api/me`, `/api/schedule`, `/api/address*`, `/api/subscription`
-(`Authorization: tma <initData>` HMAC-SHA256, 401 без підпису, rate-limit
-60/хв → 429 + Retry-After); тема строго з themeParams (§11.4, жива
-реакція на themeChanged, AA-контраст); циферблат доби з анімацією 300 мс,
-чіпи черг, вкладки Сьогодні/Завтра, підписка, адреси з автокомплітом,
-смужки «Усі черги», UA·RU. Dockerfile: окремий етап `webapp` (vite build
-→ `/app/webapp-dist`), `WEBAPP_DIST` у runtime. `/api/me` віддає
-`botUsername`/`supportUrl`; «🔦 Чому немає світла?» у TMA веде на
-`t.me/<bot>?start=why` → екран причин у бота. Меню-кнопка «📊 Розклад»
-(якщо задано `WEBAPP_BASE_URL`). Тестів 158; tsc/build чисті; задеплоєно
-на live.
+**Етапи 1–9 [x] завершено (19.12.2026).** Етап 9: WebApp «Карта» —
+мапа на весь екран (Leaflet 1.9 + MapLibre GL шар OpenFreeMap, стиль
+dark/light за темою через `setStyle`), ~20 тис. будинків на canvas-
+маркерах з диф-рендером. Координати вулиць — геоподулювання Nominatim
+у таблицю `street_geo` (міграція 4, скрипт `npm run geocode`,
+resume-safe), координата будинку = точка вулиці + детермінований FNV-1a
+джітер ±~45 м (документоване наближення). Ендпоінти `/api/map/data`
+(компактні кортежі будинків, Cache-Control 20 с) і `/api/map/status`
+(лічильники на хвилину). Фронтенд: чіпи черг 1.1…6.2 (підказка для
+2.1), пошук вулиці, таймлайн «▶ Програти день» (слайдер 0…1410, крок 5,
+клієнтський перерахунок статусів), вкладки Сьогодні/Завтра, шар
+«💡 Світло»/«🎨 Черги», картка будинку («Зберегти адресу», «🔦 Чому
+немає світла?»), лічильники 🔴/🟡, легенда, геолокація. Lazy-чанк за
+`?screen=map`; меню-кнопка «🗺 Карта» відкриває WebApp. Деплой: Cloudflare
+Tunnel `svitlo-webapp` → `https://svitlo.samedy.xyz` → http://127.0.0.1:3000
+(без прокидання портів: 80/443 на роутері зайняті іншою машиною, IP хоста
+динамічний), `WEBAPP_BASE_URL` у `.env`. Геокодування: 442 вулиці в
+`street_geo` (Nominatim; 88 з 448 не знайдено), координати в 15 613 з
+19 905 будинків. Тестів 164; tsc/vitest/build чисті.
 
-**Наступний: етап 9 — WebApp «Карта»** (Leaflet + OpenFreeMap, шари
-«💡 Світло»/«🎨 Черги», таймлайн «Програти день», картка будинку,
-лічильники, легенда; потрібні нові ендпоінти/дані для мапи).
+**Наступний: етап 10** — див. PLAN.md (нотифікації/поліпшення).
+
 
 ## Технічні рішення
 
 | Рішення | Значення |
 |---|---|
 | Dockerfile | 2 етапи: `build` (npm ci + tsc) → `runtime` (node:22-slim, non-root `svitlo`, HEALTHCHECK `/healthz`) |
-| Compose | `bot` (build, restart unless-stopped) + `db` (postgres:16-alpine, volume `pgdata`, healthcheck pg_isready) |
+| Compose | `bot` (build, restart unless-stopped) + `db` (postgres:16-alpine, volume `pgdata`, healthcheck pg_isready) + `tunnel` (cloudflared, host-network) |
 | Міграції | власний idempotent runner (`schema_migrations`), запускаються на старті бота |
 | Конфіг | `.env` → zod-валідація; падіння процесу без `BOT_TOKEN` |
 | Логи | pino JSON, рівень з `LOG_LEVEL` |

@@ -351,3 +351,70 @@ npm run build                         # exit 0, dist/
   джерело індексу адрес уже є: 19905 рядків, колонки queue/street/house).
 - Таймлайн «Програти день», шари «💡 Світло»/«🎨 Черги», лічильники, легенда.
 - Меню-кнопка «🗺 Карта» досі заглушка (етап 9).
+
+## Етап 9 — WebApp «Карта» (завершено 19.12.2026)
+
+### Що зроблено
+
+- **Бекенд**: міграція 4 (`street_geo`, `osm_building`), `src/storage/street-geo.ts`
+  (завантаження точок вулиць + детермінований FNV-1a-джітер будинку),
+  `scripts/geocode-streets.ts` (`npm run geocode [--force] [--limit N]`,
+  resume-safe, Nominatim 1.1 с/запит), ендпоінти:
+  - `GET /api/map/data` — schedulePayload + `minute`, `mapStyleUrl`,
+    лічильники, дедупліковані `streets`, компактні кортежі будинків
+    `[streetIdx, houseNorm, lat, lng, queueIdx]`, `housesTotal`, `geocoded`;
+    Cache-Control 20 с;
+  - `GET /api/map/status?minute=0…1439` — лічильники на хвилину
+    (400 `bad_request` на невалідну хвилину).
+- **Меню-кнопка** «🗺 Карта» (`setChatMenuButton` web_app, `?screen=map`).
+- **Фронтенд** (`src/webapp/src/components/MapView.tsx`): Leaflet 1.9 +
+  MapLibre GL (шар OpenFreeMap, стиль dark/light через `setStyle` за темою);
+  ~20 тис. будинків canvas-маркерами з диф-рендером; чипи «Усі черги,
+  1.1…6.2» (підказка 2.1); пошук вулиці; таймлайн-слайдер 0…1410 крок 5
+  «▶ Програти день» + «Зараз»; вкладки Сьогодні/Завтра; перемикання шару
+  «💡 Світло»/«🎨 Черги»; картка будинку («Зберегти адресу», «🔦 Чому
+  немає світла?»); лічильники 🔴/🟡 + легенда; геолокація. Lazy-чанк
+  через `?screen=map`/`#map`.
+- **Геокодування (live)**: 442 унікальні вулиці в `street_geo` з 448
+  (88 не знайдено Nominatim — перелік у виводі скрипта); координати мають
+  15 613 з 19 905 будинків (362 вулиці в payload).
+- **Деплой HTTPS**: спочатку Caddy (авто-TLS LE) — відкинуто: Let's Encrypt
+  отримував `tls: internal error`, бо 80/443 на роутері прокинуті на іншу
+  машину (nixserver), а IP хоста динамічний (DHCP/Wi-Fi). Підсумкове
+  рішення — **Cloudflare Tunnel**: зона `samedy.xyz` уже на NS Cloudflare,
+  тунель `svitlo-webapp` не потребує вхідних портів і стійкий до зміни IP.
+  Caddyfile/сервіс прибрані; у compose сервіс `tunnel` (cloudflared,
+  `network_mode: host`, `user: 1000:1000` — образовий `nobody` не читає
+  `~/.cloudflared` з правами 600/400). Конфіг ingress — `cloudflared/config.yml`
+  (у репо); облікові дані (`cert.pem`, `<tunnel-id>.json`) — поза репо.
+  `WEBAPP_BASE_URL=https://svitlo.samedy.xyz` у `.env`.
+
+### Рішення та відхилення від ТЗ
+
+| Рішення | Обґрунтування |
+|---|---|
+| Координата будинку = точка вулиці + детермінований джітер ±~45 м | Точних будиночків у джерелах немає; джітер стабільний (той самий вхід → та сама точка), масштаб ≈ житловий квартал; dokumentовано як наближення (§11.2 допускає) |
+| Лічильники лише 🔴 відключено / 🟡 світло | Немає масового джерела для 🟠 (ремонт) — легенда показує лише візуалізовані стани |
+| Чекбокс «Будинки поза списками ЗОЕ» + сірий OSM-шар відкладено | `osm_building` існує, але немає bbox-ендпоінту і наповнення; ТЗ §11.2 — позачерговий пункт |
+| Перерахунок лічильників/станів на клієнті при кожному тіку слайдера | Без API-виклику на кожен крок (економія трафіку; дані повні в `data.queues`) |
+| MapLibre-воркер через `?url`-імпорт + `setWorkerUrl` | Vite не бандлить воркер maplibre-gl автоматично; v6 не має default-експорту |
+| `/api/map/data` ~700 КБ без стиснення на Express | Acceptable: Caddy→тунель; Cloudflare стискає (gzip/brotli) на Своєму еджі автоматично |
+| Cloudflare Tunnel замість Caddy/прокидання портів | 80/443 зайняті іншою машиною, IP хоста динамічний; TLS на еджі Cloudflare; жодних вхідних правил на роутері |
+
+### Тести та верифікація
+
+- 164 тести (16 файлів): +ендпоінти мапи в `test/api.test.ts`
+  (auth 401, bad minute 400, `minute` у payload).
+- `./node_modules/.bin/tsc --noEmit`, `./node_modules/.bin/vitest run`
+  164/164, `npm run build` — exit 0; `src/webapp`: `tsc --noEmit` +
+  `vite build` OK.
+- Live smoke через HTTPS: `/healthz` ok; `/webapp/?screen=map` 200;
+  `/api/me`, `/api/map/data` з валідним initData → 200 (`geocoded: 15613`,
+  `housesTotal: 19905`, `streets: 362`); без авторизації → 401.
+- Тунель: 4 зарегистрировані Cloudflare-конекції (quic), `restart:
+  unless-stopped`.
+
+### Що далі (етап 10 — «Оголошення» A4 + QR)
+
+- Серверна/клієнтська генерація QR (deep-link), друкована версія A4,
+  смужки черг, `POST /api/hit/poster` (§11.3), /share-картки.
