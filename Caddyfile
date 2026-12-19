@@ -1,0 +1,6 @@
+# Reverse-proxy для Telegram WebApp (svitlo.samedy.xyz → бот на :3000).
+# Caddy сам випускає та оновлює сертифікат Let's Encrypt (HTTP-01 через :80).
+svitlo.samedy.xyz {
+	encode zstd gzip
+	reverse_proxy bot:3000
+}
