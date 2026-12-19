@@ -62,6 +62,11 @@ function createFakePool(): { pool: Pool; state: { addresses: Row[]; settings: Re
         };
       }
 
+      // Етап 9: координати вулиць для /api/map/*.
+      if (s.includes('FROM street_geo')) {
+        return { rows: [{ street_norm: 'шевченка', lat: 47.85, lng: 35.12 }], rowCount: 1 };
+      }
+
       if (s.includes('count(*)')) {
         const n = state.addresses.filter((a) => a.user_id === params?.[0]).length;
         return { rows: [{ n }], rowCount: 1 };
@@ -130,6 +135,7 @@ beforeAll(async () => {
     webappDir: '',
     botUsername: 'TestSvitloBot',
     supportUrl: 'https://example.org/support',
+    mapStyleUrl: 'https://tiles.openfreemap.org/styles/dark',
   });
   await new Promise((r) => server.once('listening', r));
   const addr = server.address();
@@ -347,5 +353,78 @@ describe('404/формат помилок', () => {
     const r = await api('/api/nope', { auth: authHeader(400) });
     expect(r.status).toBe(404);
     expect(r.body).toMatchObject({ error: { code: 'not_found' } });
+  });
+});
+
+describe('«Карта» API (Етап 9, ТЗ §11.2)', () => {
+  it('/api/map/data без авторизації → 401', async () => {
+    const r = await api('/api/map/data');
+    expect(r.status).toBe(401);
+    expect(r.body).toMatchObject({ error: { code: 'unauthorized' } });
+  });
+
+  it('/api/map/data → будинки, черги, лічильники, стиль', async () => {
+    const r = await api('/api/map/data', { auth: authHeader(500) });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('cache-control')).toContain('max-age');
+    const b = r.body as {
+      date: string;
+      updatedAt: string;
+      mapStyleUrl: string;
+      queues: Record<string, { start: string; end: string }[]>;
+      counters: { out: number; power: number };
+      streets: string[];
+      houses: [number, string, number, number, number][];
+      housesTotal: number;
+      geocoded: number;
+    };
+    // date = фактична сьогоднішня дата Europe/Kyiv (фейк емілює BD-рядки).
+    expect(b.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(b.updatedAt).toBe('13:45');
+    expect(b.mapStyleUrl).toBe('https://tiles.openfreemap.org/styles/dark');
+    expect(b.queues['5.2']).toEqual([{ start: '04:00', end: '08:00' }]);
+    // Обидва фейкові будинки геокодовані; координати — поблизу точки вулиці.
+    expect(b.geocoded).toBe(2);
+    expect(b.housesTotal).toBe(2);
+    expect(b.streets).toEqual(['вул. Шевченка']);
+    for (const [sIdx, house, lat, lng, qIdx] of b.houses) {
+      expect(sIdx).toBe(0);
+      expect(['10', '12']).toContain(house);
+      expect(Math.abs(lat - 47.85)).toBeLessThan(0.001);
+      expect(Math.abs(lng - 35.12)).toBeLessThan(0.001);
+      expect([8, 9]).toContain(qIdx); // індекси '5.1'/'5.2' у QUEUE_IDS
+    }
+    // Сума лічильників = вся карта; «5.1» без інтервалів → завжди 🟡.
+    expect(b.counters.out + b.counters.power).toBe(2);
+    expect(b.counters.out).toBeLessThanOrEqual(1);
+  });
+
+  it('/api/map/status → лічильники для хвилини', async () => {
+    const r = await api('/api/map/status?minute=720', { auth: authHeader(501) });
+    expect(r.status).toBe(200);
+    const b = r.body as { minute: number; counters: { out: number; power: number } };
+    expect(b.minute).toBe(720);
+    // 12:00 → інтервал 04:00–08:00 минув: обидва будинки зі світлом.
+    expect(b.counters).toEqual({ out: 0, power: 2 });
+    expect(r.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('/api/map/status без minute → поточна хвилина доби', async () => {
+    const r = await api('/api/map/status', { auth: authHeader(502) });
+    expect(r.status).toBe(200);
+    const b = r.body as { minute: number };
+    expect(b.minute).toBeGreaterThanOrEqual(0);
+    expect(b.minute).toBeLessThanOrEqual(1439);
+  });
+
+  it('/api/map/status?minute=9999 → 400', async () => {
+    const r = await api('/api/map/status?minute=9999', { auth: authHeader(503) });
+    expect(r.status).toBe(400);
+    expect(r.body).toMatchObject({ error: { code: 'bad_request' } });
+  });
+
+  it('/api/map/status?minute=abc → 400', async () => {
+    const r = await api('/api/map/status?minute=abc', { auth: authHeader(504) });
+    expect(r.status).toBe(400);
   });
 });

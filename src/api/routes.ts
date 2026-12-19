@@ -5,9 +5,10 @@
 import { Router, type Request, type Response } from 'express';
 import type { Pool } from 'pg';
 import type { QueueId, TimeRange, DaySchedule } from '../model/types.js';
-import { isQueueId } from '../model/types.js';
+import { isQueueId, QUEUE_IDS } from '../model/types.js';
 import type { ScheduleService } from '../bot/schedule-service.js';
 import { loadSettings, mergedQueues } from '../bot/settings.js';
+import { currentStatus } from '../bot/format.js';
 import { getUser, ensureUser, patchSettings } from '../storage/users.js';
 import {
   listUserAddresses,
@@ -18,6 +19,7 @@ import {
   loadIndexRows,
   type SavedAddress,
 } from '../storage/addresses.js';
+import { loadStreetGeoMap, houseCoords } from '../storage/street-geo.js';
 import { parseAddressQuery, buildAddressIndex } from '../core/addresses.js';
 import type { AddressIndex } from '../protocol/index.js';
 import { hhmmKyiv } from '../core/time.js';
@@ -32,6 +34,8 @@ export type ApiDeps = {
   botUsername?: string;
   /** Посилання «Підтримати проєкт» у футері. */
   supportUrl?: string;
+  /** URL стилю тайлів для «Карти» (ТЗ §11.2, MAP_STYLE_URL). */
+  mapStyleUrl?: string;
 };
 
 /** Ліміт збережених адрес (ТЗ §8.3: не більше 10). */
@@ -97,6 +101,40 @@ function addressPayload(a: SavedAddress) {
     // «черга X» підпис для картки (фронтенд додає 🏠 сам, ТЗ §11.1).
     queueTitle: a.queue ? `Черга ${a.queue}` : null,
   };
+}
+
+// ---------- «Карта»: лічильники та час (Етап 9, ТЗ §11.2) -------------------
+
+/** Поточна хвилина доби в Europe/Kyiv (§14.13). */
+function nowKyivMinute(): number {
+  const [h, m] = hhmmKyiv(new Date()).split(':').map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+}
+
+/** Множина валідних черг — для відсіювання сміття в індексі. */
+const queueIdxSet = new Set<string>(QUEUE_IDS);
+
+/**
+ * Лічильники 🔴/🟡 для екрана «Карта»: будинки групуємо по чергах,
+ * стан черги — currentStatus (він уже враховує '24:00' та порожній графік,
+ * ТЗ §14.3/§14.4). 🟠 «частково» не рахуємо: джерела масових ремонтів
+ * ЗОЕ немає (див. HANDOFF, відхилення від ТЗ §11.2).
+ */
+function countByQueueStatus(
+  housesByQueue: Map<QueueId, number>,
+  minute: number,
+  day: DaySchedule | null,
+): { out: number; power: number } {
+  let out = 0;
+  let power = 0;
+  for (const q of QUEUE_IDS) {
+    const n = housesByQueue.get(q) ?? 0;
+    if (n === 0) continue;
+    const status = currentStatus(minute, day?.ranges[q] ?? []);
+    if (status.kind === 'outage') out += n;
+    else power += n;
+  }
+  return { out, power };
 }
 
 // ---------- фабриця роутера ----------
@@ -300,6 +338,87 @@ export function createApiRouter(deps: ApiDeps): Router {
     await deleteUserAddress(pool, id);
     res.set('Cache-Control', 'no-store');
     res.json({ ok: true, id });
+  });
+
+  // ---------- «Карта» (Етап 9, ТЗ §11.2) ------------------------------------
+
+  // GET /api/map/data — усе для екрана «Карта» одним запитом: будинки
+  // (компактні масиви), інтервали відключень по чергах, лічильники «зараз»,
+  // URL стилю тайлів. Координати — JOIN із street_geo (адресний індекс
+  // повністю перебудовується вранці/ввечері, тож колони lat/lng там не живуть).
+  router.get('/map/data', async (_req: AuthedRequest, res: Response) => {
+    const [rows, geo, day] = await Promise.all([
+      loadIndexRows(pool),
+      loadStreetGeoMap(pool),
+      schedules.today(),
+    ]);
+
+    // Вулиці дедуплікуємо (список імен), будинки — компактними кортежами
+    // [streetIdx, houseNorm, lat, lng, queueIdx]: ~20 тис. записів інакше
+    // розмнули б payload у кілька мегабайт.
+    const streetIdx = new Map<string, number>();
+    const streets: string[] = [];
+    const queueIdx = new Map<string, number>(QUEUE_IDS.map((q, i) => [q, i]));
+    const houses: [number, string, number, number, number][] = [];
+    const housesByQueue = new Map<QueueId, number>();
+
+    for (const r of rows) {
+      const qIdx = queueIdx.get(r.queue);
+      if (qIdx === undefined) continue;
+      const coords = houseCoords(r.streetNorm, r.houseNorm, geo.get(r.streetNorm));
+      if (!coords) continue; // вулицю ще не загеокодовано (npm run geocode)
+      let sIdx = streetIdx.get(r.streetRaw);
+      if (sIdx === undefined) {
+        sIdx = streets.length;
+        streetIdx.set(r.streetRaw, sIdx);
+        streets.push(r.streetRaw);
+      }
+      houses.push([sIdx, r.houseNorm, coords.lat, coords.lng, qIdx]);
+      housesByQueue.set(r.queue, (housesByQueue.get(r.queue) ?? 0) + 1);
+    }
+
+    // Лічильники «зараз» рахує сервер (§11.2: 🔴/🟡); для таймлайна
+    // фронтенд перераховує сам із queues, цей запит — для початкового стану.
+    const counters = countByQueueStatus(housesByQueue, nowKyivMinute(), day);
+
+    const payload = schedulePayload(day);
+    res.set('Cache-Control', 'public, max-age=20');
+    res.json({
+      ...payload,
+      mapStyleUrl: deps.mapStyleUrl ?? null,
+      counters,
+      streets,
+      houses,
+      housesTotal: rows.length,
+      geocoded: houses.length,
+    });
+  });
+
+  // GET /api/map/status?minute=420 — лише лічильники для довільної хвилини
+  // доби (0…1439, за замовчуванням — зараз). Дешевший за /map/data: без
+  // координат, щоб оновлювати 🔴/🟡 на екрані без перевантаження мапи.
+  router.get('/map/status', async (req: AuthedRequest, res: Response) => {
+    let minute = nowKyivMinute();
+    if (req.query.minute !== undefined) {
+      const m = Number(req.query.minute);
+      if (!Number.isInteger(m) || m < 0 || m > 1439) {
+        res.status(400).json(apiError('bad_request', 'minute — ціле 0…1439').body);
+        return;
+      }
+      minute = m;
+    }
+    const [rows, day] = await Promise.all([loadIndexRows(pool), schedules.today()]);
+    const housesByQueue = new Map<QueueId, number>();
+    for (const r of rows) {
+      if (!queueIdxSet.has(r.queue)) continue;
+      housesByQueue.set(r.queue, (housesByQueue.get(r.queue) ?? 0) + 1);
+    }
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      minute,
+      date: day?.date ?? null,
+      counters: countByQueueStatus(housesByQueue, minute, day),
+    });
   });
 
   // POST /api/subscription {queue, enabled} — підписка на чергу (ТЗ §13,

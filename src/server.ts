@@ -22,6 +22,8 @@ export type ServerDeps = {
   botUsername?: string;
   /** Посилання «Підтримати проєкт» (SUPPORT_URL). */
   supportUrl?: string;
+  /** URL стилю тайлів «Карти» (MAP_STYLE_URL, ТЗ §11.2). */
+  mapStyleUrl?: string;
 };
 
 /** ТЗ §13: 60 запитів/хвилину на користувача. */
@@ -94,6 +96,7 @@ export function startServer(port: number, pool: Pool, deps: ServerDeps): Server 
       schedules: deps.schedules,
       botUsername: deps.botUsername,
       supportUrl: deps.supportUrl,
+      mapStyleUrl: deps.mapStyleUrl,
     }),
   );
 

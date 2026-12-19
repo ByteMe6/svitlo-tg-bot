@@ -57,6 +57,7 @@ async function main(): Promise<void> {
     webappDir: config.WEBAPP_DIST,
     botUsername: config.BOT_USERNAME,
     supportUrl: config.SUPPORT_URL,
+    mapStyleUrl: config.MAP_STYLE_URL,
   });
 
   const bot = createBot(config, { pool, schedules, repairs: repairsCache });

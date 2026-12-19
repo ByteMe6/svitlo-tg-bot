@@ -121,6 +121,37 @@ CREATE TABLE IF NOT EXISTS sent_notifications (
 CREATE INDEX IF NOT EXISTS idx_sent_notifications_chat ON sent_notifications (chat_id);
 `,
   },
+  {
+    // Етап 9 (ТЗ §11.2 «Карта»): координати вулиць (Nominatim) та будинки
+    // OSM, яких немає у списках ЗОЕ (сірий шар). Координати будинку
+    // обчислюються на запит (точка вулиці + детерміновані дрібниці), тож у
+    // address_index їх не зберігаємо — індекс повністю перебудовується
+    // двічі на добу (replaceIndex) і колонки lat/lng зникли б щоразу.
+    version: 4,
+    sql: `
+CREATE TABLE IF NOT EXISTS street_geo (
+  street_norm text        NOT NULL,
+  street_raw  text        NOT NULL DEFAULT '',
+  lat         double precision NOT NULL,
+  lng         double precision NOT NULL,
+  source      text        NOT NULL DEFAULT 'nominatim',
+  geocoded_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (street_norm)
+);
+
+CREATE TABLE IF NOT EXISTS osm_building (
+  id          bigserial PRIMARY KEY,
+  street_norm text        NOT NULL,
+  house_norm  text        NOT NULL,
+  street_raw  text        NOT NULL DEFAULT '',
+  house_raw   text        NOT NULL DEFAULT '',
+  lat         double precision NOT NULL,
+  lng         double precision NOT NULL,
+  UNIQUE (street_norm, house_norm)
+);
+CREATE INDEX IF NOT EXISTS idx_osm_building_latlng ON osm_building (lat, lng);
+`,
+  },
 ];
 
 export async function migrate(pool: Pool): Promise<void> {
