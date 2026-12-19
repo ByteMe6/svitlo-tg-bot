@@ -106,9 +106,25 @@ export function startServer(port: number, pool: Pool, deps: ServerDeps): Server 
   // --- статика мінізастосунка ------------------------------------------------
   const webappDir = deps.webappDir ? path.resolve(deps.webappDir) : '';
   if (webappDir && existsSync(webappDir)) {
-    app.use('/webapp', express.static(webappDir, { maxAge: '1h', index: 'index.html' }));
+    // index.html — завжди свіжий (no-store): інакше Telegram WebView тримає
+    // старий index зі старими хешами JS/CSS, яких уже немає → білий екран.
+    // Хешовані ассети можна кешувати надовго (immutable).
+    app.use(
+      '/webapp',
+      express.static(webappDir, {
+        index: 'index.html',
+        setHeaders: (res, filePath) => {
+          if (path.basename(filePath) === 'index.html') {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      }),
+    );
     // SPA-fallback: будь-який /webapp/… → index.html (клієнтський роутинг).
     app.get('/webapp/*', (_req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.sendFile(path.join(webappDir, 'index.html'));
     });
     logger.info({ webappDir }, 'статику webapp підключено');

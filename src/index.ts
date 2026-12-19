@@ -88,7 +88,9 @@ async function main(): Promise<void> {
     ? {
         type: 'web_app' as const,
         text: '📊 Розклад',
-        web_app: { url: `${config.WEBAPP_BASE_URL.replace(/\/$/, '')}/webapp/` },
+        // ?v=2 — скидання кешу URL після зміни Cache-Control для index.html
+        // (у Telegram/Cloudflare міг залишитись старий index зі старими хешами).
+        web_app: { url: `${config.WEBAPP_BASE_URL.replace(/\/$/, '')}/webapp/?v=2` },
       }
     : { type: 'commands' as const };
   await bot.api
