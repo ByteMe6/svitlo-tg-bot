@@ -17,12 +17,14 @@ import { dateKyiv, hhmmKyiv, addDays } from '../core/time.js';
 import type { AddressMatch } from '../protocol/index.js';
 import type { AddressReason, RepairKind } from '../sources/zoe-repairs.js';
 
-/** Підпис типу робіт ЗОЕ для §9.9/§9.7.1 (ТЗ §9: «планові»/«термінові»/«аварійні»; RU — ТЗ §12). */
+/** Підпис типу робіт для §9.9/§9.7.1 (ТЗ §9: «планові»/«термінові»/«аварійні»; RU — ТЗ §12). */
 function repairKindLabel(kind: RepairKind, lang: 'uk' | 'ru' = 'uk'): string {
-  if (lang === 'ru') {
-    return kind === 'planned' ? 'плановые' : kind === 'urgent' ? 'срочные' : 'аварийные';
-  }
-  return kind === 'planned' ? 'планові' : kind === 'urgent' ? 'термінові' : 'аварійні';
+  const t = getT(lang);
+  return kind === 'planned'
+    ? t.REPAIR_PLANNED
+    : kind === 'urgent'
+      ? t.REPAIR_URGENT
+      : t.REPAIR_EMERGENCY;
 }
 
 /** Чи ще актуальний запис ЗОЕ (роботи не завершились). */
@@ -322,9 +324,9 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     lines.push(t.START_3_TAIL);
 
     const kb = new InlineKeyboard()
-      .text(lang === 'ru' ? '⏰ 30 мин' : '⏰ 30 хв', 'rem:30')
-      .text(lang === 'ru' ? '⏰ 10 мин' : '⏰ 10 хв', 'rem:10')
-      .text(lang === 'ru' ? 'Не нужно' : 'Не треба', 'rem:none');
+      .text(t.REM_PICK_30, 'rem:30')
+      .text(t.REM_PICK_10, 'rem:10')
+      .text(t.REM_PICK_NONE, 'rem:none');
     await reply(ctx, lines.join('\n\n'), { reply_markup: kb });
   }
 
@@ -365,8 +367,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const updated = schedules.updatedLabel(day);
     // Рядок-підтвердження — інтерпретація; ТЗ задає лише «підписати й
     // надіслати графік на сьогодні».
-    const added = settings.lang === 'ru' ? 'добавлены' : 'додано';
-    const lines = [`✅ Черги ${qs.join(', ')} ${added}.`];
+    const lines = [t.queuesAddedLine(qs)];
     if (day) {
       const body = dayBody(day, { queues: merged, addresses }, {
         view: settings.scheduleView,
@@ -395,11 +396,11 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     }
     if (payload === 'site') {
       const kb = new InlineKeyboard()
-        .text(lang === 'ru' ? '📅 График сегодня' : '📅 Графік сьогодні', 'site:today')
+        .text(t.SIGNATURES.today, 'site:today')
         .row()
-        .text(lang === 'ru' ? '📍 Мои адреса' : '📍 Мої адреси', 'site:addresses')
+        .text(t.MENU_BTN_ADDRESSES, 'site:addresses')
         .row()
-        .text(lang === 'ru' ? '🔔 Настройки' : '🔔 Налаштування', 'site:settings');
+        .text(t.MENU_BTN_SETTINGS, 'site:settings');
       await reply(ctx, t.SITE_SCREEN, { reply_markup: kb });
       return;
     }
@@ -675,8 +676,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     // Етап 10 (ТЗ §11.3): URL публічного постера; web_app-кнопка, або
     // текстова заглушка, якщо WEBAPP_BASE_URL не задано.
     const posterUrl = posterLinkFor(addresses, queues);
-    const posterLabel =
-      lang === 'ru' ? '🖨 Объявление для подъезда' : "🖨 Оголошення для під'їзду";
+    const posterLabel = t.POSTER_BTN;
     const posterRow = (kb: InlineKeyboard): InlineKeyboard => {
       if (posterUrl) kb.webApp(posterLabel, posterUrl);
       else kb.text(posterLabel, 'stub:poster');
@@ -692,22 +692,16 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const shareUrl = neighborsShareUrl(lang);
     const kb = new InlineKeyboard()
       // §9.11.4: «надіслати графік у чат» — через inline-режим (§6.7).
-      .switchInline(lang === 'ru' ? '📨 Отправить график в чат' : '📨 Надіслати графік у чат', q)
+      .switchInline(t.SEND_CHAT_BTN, q)
       .row()
-      .url(lang === 'ru' ? '📤 Соседям' : '📤 Сусідам', shareUrl)
-      .text(lang === 'ru' ? '🏠 В чат дома' : '🏠 У чат будинку', 'home:pick')
+      .url(t.NEIGHBORS_BTN, shareUrl)
+      .text(t.HOME_CHAT_BTN, 'home:pick')
       .row();
     posterRow(kb);
     kb.row()
-      .text(
-        lang === 'ru' ? '📢 Канал с графиком всех очередей' : '📢 Канал з графіком усіх черг',
-        'stub:channel',
-      )
+      .text(t.CHANNEL_BTN, 'stub:channel')
       .row()
-      .url(
-        lang === 'ru' ? '💛 Поддержать проект' : '💛 Підтримати проєкт',
-        config.SUPPORT_URL,
-      );
+      .url(t.SUPPORT_BTN, config.SUPPORT_URL);
     await reply(ctx, t.shareText(q), { reply_markup: kb });
   }
 
@@ -758,25 +752,11 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
 
   // --- головне меню (§4.3, §9.2) ---------------------------------------------------------
 
-  const MENU: Record<string, 'check' | 'today' | 'tomorrow' | 'addresses' | 'why' | 'more' | 'support' | 'settings' | 'map' | 'stub'> = {
-    '💡 Перевірити зараз': 'check',
-    '📅 Графік сьогодні': 'today',
-    '📆 Графік на завтра': 'tomorrow',
-    '📍 Мої адреси': 'addresses',
-    '🔦 Чому немає світла?': 'why',
-    '🗺 Карта': 'map',
-    '🔔 Налаштування': 'settings',
-    '☰ Ще': 'more',
-    '💛 Підтримати': 'support',
-    // RU-підписи (§12 ТЗ): callback-дія від підпису не залежить.
-    '💡 Проверить сейчас': 'check',
-    '📅 График сегодня': 'today',
-    '📆 График на завтра': 'tomorrow',
-    '📍 Мои адреса': 'addresses',
-    '🔦 Почему нет света?': 'why',
-    '🔔 Настройки': 'settings',
-    '☰ Ещё': 'more',
-    '💛 Поддержать': 'support',
+  // §4.3: підпис → дія. Складаємо з каталогів обох мов (RU-карта містить
+  // ті самі дії; '🗺 Карта' однакова в UK та RU).
+  const MENU: Record<string, T.MenuAction> = {
+    ...T.MENU_ACTIONS,
+    ...getT('ru').MENU_ACTIONS,
   };
 
   async function screenCheck(ctx: Context): Promise<void> {
@@ -799,31 +779,21 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       const st = currentStatus(nowMin, ranges);
       if (st.kind === 'power') {
         anyPower = true;
-        const powerIs = lang === 'ru' ? 'Свет есть' : 'Світло є';
-        const nextOut = lang === 'ru' ? 'Следующее отключение' : 'Наступне відключення';
-        const noMore = lang === 'ru'
-          ? 'По графику сегодня больше отключений нет'
-          : 'За графіком сьогодні більше відключень немає';
         blocks.push(
           st.next
-            ? `${title}: 🟢 ${powerIs}. ${nextOut} ${fromMinutes(st.next.startMin)}–${fromMinutes(st.next.endMin)}`
-            : `${title}: 🟢 ${powerIs}. ${noMore}`,
+            ? `${title}: 🟢 ${t.POWER_ON}. ${t.NEXT_OUTAGE} ${fromMinutes(st.next.startMin)}–${fromMinutes(st.next.endMin)}`
+            : `${title}: 🟢 ${t.POWER_ON}. ${t.NO_MORE_TODAY}`,
         );
         if (st.next && isWithin30Min(nowMin, st.next.startMin)) {
           blocks.push(t.checkSoonNote(fromMinutes(st.next.startMin)));
         }
       } else {
         const until = fromMinutes(st.untilMin);
-        const noLight = lang === 'ru' ? 'Света нет до' : 'Немає світла до';
-        let line = `${title}: 🔴 ${noLight} ${until}`;
+        let line = `${title}: 🔴 ${t.NO_LIGHT_UNTIL} ${until}`;
         if (st.lightUntilMin !== null && st.lightUntilMin < 1440) {
-          line += lang === 'ru'
-            ? `, дальше свет до ${fromMinutes(st.lightUntilMin)}`
-            : `, далі світло до ${fromMinutes(st.lightUntilMin)}`;
+          line += t.LIGHT_UNTIL_SUFFIX(fromMinutes(st.lightUntilMin));
         } else if (st.lightUntilMin === 1440) {
-          line += lang === 'ru'
-            ? ', дальше по графику без отключений до конца дня'
-            : ', далі за графіком без відключень до кінця дня';
+          line += t.NO_OUTAGES_REST;
         }
         blocks.push(line);
         blocks.push(t.checkOutageGiveLight(until));
@@ -874,11 +844,10 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       return;
     }
     const updated = schedules.updatedLabel(dayForDate);
-    const updatedWord = lang === 'ru' ? 'обновлено' : 'оновлено';
     const headerBase =
       which === 'today'
         ? t.todayHeader(formatDateHuman(dayForDate?.date ?? date, lang), updated)
-        : `${t.tomorrowHeader(formatDateHuman(dayForDate?.date ?? date, lang))}${updated ? ` · ${updatedWord} ${updated}` : ''}`;
+        : `${t.tomorrowHeader(formatDateHuman(dayForDate?.date ?? date, lang))}${updated ? ` · ${t.UPDATED_WORD} ${updated}` : ''}`;
     const body = dayBody(dayForDate, { queues, addresses }, {
       view: settings.scheduleView,
       quietDays: settings.quietDays,
@@ -897,12 +866,10 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       await reply(ctx, t.ADDRESSES_EMPTY);
       return;
     }
-    const head = lang === 'ru' ? '📍 Мои адреса' : '📍 Мої адреси';
-    const queueWord = lang === 'ru' ? 'очередь' : 'черга';
-    const lines = [head, ''];
+    const lines = [t.ADDRESSES_TITLE, ''];
     for (const a of addresses) {
       lines.push(
-        `${labelDisplay(a.label, lang)}: ${a.city}, ${a.street}, ${a.house} · ${queueWord} ${a.queue ?? '—'}`,
+        `${labelDisplay(a.label, lang)}: ${a.city}, ${a.street}, ${a.house} · ${t.WORD_QUEUE} ${a.queue ?? '—'}`,
       );
       if (!a.exact) lines.push(t.HOUSE_NOT_IN_LISTS);
       lines.push('');
@@ -931,8 +898,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const day = await schedules.today();
     const nowMin = toMinutes(hhmmKyiv());
     // §9.9: заголовок «підпис» — частина того ж повідомлення.
-    const head = lang === 'ru' ? '🔦 Почему нет света?' : '🔦 Чому немає світла?';
-    const blocks: string[] = [head, ''];
+    const blocks: string[] = [t.WHY_TITLE, ''];
     const queues: QueueId[] = [];
     let repairsFreshAt: Date | null = null;
     for (const a of addresses) {
@@ -980,7 +946,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
 
   async function screenMore(ctx: Context): Promise<void> {
     const lang = await langOf(ctx);
-    await reply(ctx, lang === 'ru' ? '☰ Ещё' : '☰ Ще', {
+    await reply(ctx, getT(lang).MORE_TITLE, {
       reply_markup: moreKb(config.SUPPORT_URL, lang),
     });
   }
@@ -1164,11 +1130,9 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const day = await schedules.today();
     const ranges = day?.ranges[m.queue] ?? [];
 
-    const yourQueue = lang === 'ru' ? 'Ваша очередь' : 'Ваша черга';
-    const todayBySchedule = lang === 'ru' ? 'Сегодня по графику:' : 'Сьогодні за графіком:';
     const lines: string[] = [];
     lines.push(`${m.exact ? '📍 ' : ''}${m.city}, ${m.street}, ${m.house}`);
-    lines.push(`${yourQueue}: ${m.queue}`);
+    lines.push(`${t.YOUR_QUEUE}: ${m.queue}`);
     lines.push('');
     if (!m.exact) {
       lines.push(t.NOT_EXACT_NOTE);
@@ -1186,7 +1150,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     );
     lines.push('');
     if (day) {
-      lines.push(todayBySchedule);
+      lines.push(t.TODAY_BY_SCHEDULE);
       lines.push(
         ranges.length > 0
           ? `🔴 ${m.queue}: ${fmtRanges(ranges)}`
@@ -1251,7 +1215,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     if (data.startsWith('rem:')) {
       const offsets = data === 'rem:30' ? [30] : data === 'rem:10' ? [10] : [];
       await patchSettings(pool, userId, { reminderOffsets: offsets });
-      await answer('Готово');
+      await answer(t.ANSWER_DONE);
       await dropKb(ctx);
       return;
     }
@@ -1472,10 +1436,12 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
         await reply(ctx, t.CUSTOM_LABEL_PROMPT);
         return;
       }
-      const labels =
-        (await langOf(ctx)) === 'ru'
-          ? { h: 'Дом', p: 'Родители', w: 'Работа', d: 'Дача' }
-          : { h: 'Дім', p: 'Батьки', w: 'Робота', d: 'Дача' };
+      const labels: Record<'h' | 'p' | 'w' | 'd', string> = {
+        h: t.LBL_HOME,
+        p: t.LBL_PARENTS,
+        w: t.LBL_WORK,
+        d: t.LBL_DACHA,
+      };
       const label = labels[kind as 'h' | 'p' | 'w' | 'd'] ?? a.label;
       await renameUserAddress(pool, id, label);
       await answer();
@@ -1495,11 +1461,10 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
         await dropKb(ctx);
       } else {
         const lang = await langOf(ctx);
-        const lines = [lang === 'ru' ? '📍 Мои адреса' : '📍 Мої адреси', ''];
-        const queueWord = lang === 'ru' ? 'очередь' : 'черга';
+        const lines = [t.ADDRESSES_TITLE, ''];
         for (const a of addresses) {
           lines.push(
-            `${labelDisplay(a.label, lang)}: ${a.city}, ${a.street}, ${a.house} · ${queueWord} ${a.queue ?? '—'}`,
+            `${labelDisplay(a.label, lang)}: ${a.city}, ${a.street}, ${a.house} · ${t.WORD_QUEUE} ${a.queue ?? '—'}`,
           );
           if (!a.exact) lines.push(t.HOUSE_NOT_IN_LISTS);
           lines.push('');
@@ -1649,9 +1614,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       const queue = a?.queue ?? items[0]?.queue ?? '—';
       const appealRows = items.map((d) => {
         const time = d.end ? `${d.at}–${d.end}` : d.at;
-        const note =
-          lang === 'ru' ? '(по графику должно было быть светло)' : '(за графіком мало бути світло)';
-        return `- ${time} ${note}`;
+        return `- ${time} ${t.APPEAL_NOTE}`;
       });
       await answer();
       await reply(
@@ -1687,7 +1650,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       }
       const kb = new InlineKeyboard();
       for (const [chatId, g] of entries) {
-        kb.text(g.title || `Чат ${chatId}`, `home:send:${chatId}`).row();
+        kb.text(g.title || t.CHAT_FALLBACK(chatId), `home:send:${chatId}`).row();
       }
       await reply(ctx, t.HOME_CHAT_PICK, { reply_markup: kb });
       return;
@@ -1714,12 +1677,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       } catch (err) {
         logger.debug({ err: String(err) }, 'надсилання картки в групу пропущено');
         await ctx.api
-          .sendMessage(
-            ctx.chat!.id,
-            lang === 'ru'
-              ? 'Не удалось отправить — проверьте, что бот в этом чате.'
-              : 'Не вдалося надіслати — перевірте, що бот у цьому чаті.',
-          )
+          .sendMessage(ctx.chat!.id, t.SEND_FAILED_CHAT)
           .catch(() => undefined);
       }
       return;
@@ -1735,10 +1693,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       const posterUrl = posterLinkFor(addresses, queues);
       if (posterUrl) {
         await reply(ctx, tt.POSTER_OPEN, {
-          reply_markup: new InlineKeyboard().webApp(
-            lang === 'ru' ? '🖨 Объявление для подъезда' : "🖨 Оголошення для під'їзду",
-            posterUrl,
-          ),
+          reply_markup: new InlineKeyboard().webApp(tt.POSTER_BTN, posterUrl),
         });
       } else {
         await reply(ctx, tt.NOT_READY);

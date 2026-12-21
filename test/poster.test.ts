@@ -135,9 +135,9 @@ describe('renderPosterPage', () => {
     expect(html).not.toContain('class="plate"');
   });
 
-  it('без siteUrl — футер із заглушкою сайту', () => {
+  it('без siteUrl — футер із заглушкою yasno.ua (рішення №2)', () => {
     const html = renderPosterPage({ ...baseOpts, siteUrl: undefined });
-    expect(html).toContain('checkenergy.zp.ua');
+    expect(html).toContain('yasno.ua');
   });
 
   it('beacon-скрипт на /api/hit/poster', () => {

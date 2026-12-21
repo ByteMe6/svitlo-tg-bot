@@ -23,6 +23,7 @@ import { loadStreetGeoMap, houseCoords } from '../storage/street-geo.js';
 import { parseAddressQuery, buildAddressIndex } from '../core/addresses.js';
 import type { AddressIndex } from '../protocol/index.js';
 import { hhmmKyiv } from '../core/time.js';
+import { BOT_USERNAME_DEFAULT } from '../config.js';
 import { qrDeepLink, qrStartPayload } from '../poster.js';
 
 /** Користувач, вкладений auth-міделвеаром (ТЗ §13). */
@@ -234,7 +235,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       address,
       queues,
       qrPayload: qrStartPayload(queues),
-      deepLink: qrDeepLink(deps.botUsername ?? 'CheckEnergyZPBot', queues),
+      deepLink: qrDeepLink(deps.botUsername ?? BOT_USERNAME_DEFAULT, queues),
       pageUrl: `/poster/${qs ? `?${qs}` : ''}`,
     });
   });

@@ -5,7 +5,7 @@
 export type Lang = 'uk' | 'ru';
 
 export type Dict = {
-  appName: string; // «Світло Запоріжжя ⚡ Графік відключень» — заголовок (§11.1)
+  appName: string; // «Світло Києва ⚡ Графік відключень» — заголовок (§11.1)
   // Чіпи черг
   onlyMine: string;
   allQueues: string;
@@ -23,7 +23,7 @@ export type Dict = {
   lightIn: (dur: string) => string; // «світло через …»
   stillLeft: (dur: string) => string; // «ще …» (залишилось під час відключення)
   lightAllDay: string; // «світло весь день»
-  updatedZoe: (t: string) => string; // «Оновлено ЗОЕ о 00:49»
+  updatedZoe: (t: string) => string; // «Оновлено Yasno о 00:49»
   staleBanner: (t: string) => string; // §14.2
   // Список інтервалів
   queueToday: (q: string) => string; // «Черга 5.2, сьогодні»
@@ -60,8 +60,8 @@ export type Dict = {
   limit10: string; // «Максимум 10 адрес»
   exactMark: string; // «✓»
   // Етап 9: «Карта» (§11.2)
-  mapTitle: string; // «Карта відключень Запоріжжя»
-  mapToday: (time: string, updated: string) => string; // «Сьогодні, 12:38 · за графіком ЗОЕ (оновлено 00:49)»
+  mapTitle: string; // «Карта відключень Києва»
+  mapToday: (time: string, updated: string) => string; // «Сьогодні, 12:38 · за графіком Yasno (оновлено 00:49)»
   mapNoSchedule: string; // «Графіка на сьогодні ще немає»
   cntOut: (n: string) => string; // «🔴 2 204 без світла»
   cntPower: (n: string) => string; // «🟡 1 829 зі світлом»
@@ -71,7 +71,7 @@ export type Dict = {
   nowBtn: string; // «⏮ Зараз»
   legendOut: string; // «Немає світла»
   legendPower: string; // «Є світло»
-  legendOsm: string; // «Немає в списках ЗОЕ»
+  legendOsm: string; // «Немає в списках Yasno»
   layerLights: string; // «💡 Світло»
   layerQueues: string; // «🎨 Черги»
   mapSearchPlaceholder: string; // «Вулиця і будинок, напр. Соборний 150»
@@ -80,7 +80,7 @@ export type Dict = {
   mapNoResults: string; // «Нічого не знайдено»
   mapSaveAddr: string; // «Зберегти адресу»
   mapSaved: string; // «✅ Збережено»
-  mapOsmNote: string; // «Ці будинки немає в списках ЗОЕ — черга невідома»
+  mapOsmNote: string; // «Ці будинки немає в списках Yasno — черга невідома»
   mapLoadError: string; // «Не вдалося завантажити дані мапи»
   mapUpdated: (time: string) => string; // «оновлено 00:49»
   mapGeocoded: (a: number, b: number) => string; // «19 905 з 19 905 будинків з координатами»
@@ -96,8 +96,8 @@ export type Dict = {
   tomorrowNoneLight: string;
   // Футер
   support: string; // «💛 Підтримати проєкт»
-  dataSource: string; // «Дані з zoe.com.ua, перевіряємо кожні 20 секунд.»
-  disclaimer: string; // §17.3 «не пов'язані із ЗОЕ»
+  dataSource: string; // «Дані з yasno.ua, перевіряємо кожні 20 секунд.»
+  disclaimer: string; // §17.3 «не пов'язані із Yasno/ДТЕК»
   // Стани
   loading: string;
   loadError: string;
@@ -112,7 +112,7 @@ export type Dict = {
 };
 
 export const uk: Dict = {
-  appName: 'Світло Запоріжжя ⚡ Графік відключень',
+  appName: 'Світло Києва ⚡ Графік відключень',
   onlyMine: 'Лише мої',
   allQueues: 'Усі черги',
   noMineHint: 'Мої черги не обрані — оберіть нижче',
@@ -127,7 +127,7 @@ export const uk: Dict = {
   lightIn: (dur) => `світло через ${dur}`,
   stillLeft: (dur) => `ще ${dur}`,
   lightAllDay: 'світло весь день',
-  updatedZoe: (t) => `Оновлено ЗОЕ о ${t}`,
+  updatedZoe: (t) => `Оновлено Yasno о ${t}`,
   staleBanner: (t) => `⚠️ Дані можуть бути застарілими (останнє оновлення ${t})`,
   queueToday: (q) => `Черга ${q}, сьогодні`,
   queueTomorrow: (q) => `Черга ${q}, завтра`,
@@ -147,7 +147,7 @@ export const uk: Dict = {
   noAddresses: 'Ще немає збережених адрес',
   addAddress: '➕ Додати адресу',
   queueSuffix: (q) => `· черга ${q}`,
-  inexactWarn: '⚠️ Цього будинку немає у списках ЗОЕ, черга може бути неточною.',
+  inexactWarn: '⚠️ Цього будинку немає у списках Yasno, черга може бути неточною.',
   rename: 'Назва',
   delete: '🗑️ Видалити',
   deleteConfirm: 'Видалити цю адресу?',
@@ -160,9 +160,9 @@ export const uk: Dict = {
   saveError: 'Не вдалося зберегти адресу',
   limit10: 'Максимум 10 адрес — спершу видаліть зайву',
   exactMark: '✓',
-  mapTitle: 'Карта відключень Запоріжжя',
+  mapTitle: 'Карта відключень Києва',
   mapToday: (time, updated) =>
-    updated ? `Сьогодні, ${time} · за графіком ЗОЕ (оновлено ${updated})` : `Сьогодні, ${time} · за графіком ЗОЕ`,
+    updated ? `Сьогодні, ${time} · за графіком Yasno (оновлено ${updated})` : `Сьогодні, ${time} · за графіком Yasno`,
   mapNoSchedule: 'Графіка на сьогодні ще немає',
   cntOut: (n) => `🔴 ${n} без світла`,
   cntPower: (n) => `🟡 ${n} зі світлом`,
@@ -172,7 +172,7 @@ export const uk: Dict = {
   nowBtn: '⏮ Зараз',
   legendOut: 'Немає світла',
   legendPower: 'Є світло',
-  legendOsm: 'Немає в списках ЗОЕ',
+  legendOsm: 'Немає в списках Yasno',
   layerLights: '💡 Світло',
   layerQueues: '🎨 Черги',
   mapSearchPlaceholder: 'Вулиця і будинок, напр. Соборний 150',
@@ -181,23 +181,23 @@ export const uk: Dict = {
   mapNoResults: 'Нічого не знайдено',
   mapSaveAddr: 'Зберегти адресу',
   mapSaved: '✅ Збережено',
-  mapOsmNote: 'Ці будинки немає в списках ЗОЕ — черга невідома',
+  mapOsmNote: 'Ці будинки немає в списках Yasno — черга невідома',
   mapLoadError: 'Не вдалося завантажити дані мапи',
   mapUpdated: (time) => `оновлено ${time}`,
   mapGeocoded: (a, b) => `${a.toLocaleString('uk-UA')} з ${b.toLocaleString('uk-UA')} будинків з координатами`,
   mapQueueUnknown: 'невідома',
   queue21Hint: 'У місті немає житлових адрес цієї черги',
   mapFooter:
-    'Будинки й вулиці © OpenStreetMap, черги зі списків адрес ЗОЕ. Карта показує графік, а не фактичний стан мережі.',
+    'Будинки й вулиці © OpenStreetMap, черги за даними Yasno. Карта показує графік, а не фактичний стан мережі.',
   mapBack: '← Розклад',
   allQueuesTitle: 'Усі черги, сьогодні',
   tomorrowNoneHead:
-    'Офіційного графіка ще немає. ЗОЕ зазвичай публікує його напередодні між 19:30 і 22:00, і я одразу надішлю.',
+    'Офіційного графіка ще немає. Yasno зазвичай публікує його напередодні між 19:30 і 22:00, і я одразу надішлю.',
   tomorrowNoneOutage: 'Сьогодні діють відключення, тож завтра вони теж ймовірні.',
   tomorrowNoneLight: 'Сьогодні відключень не було, тож завтра теж можуть не вимкнути.',
   support: '💛 Підтримати проєкт',
-  dataSource: 'Дані з zoe.com.ua, перевіряємо кожні 20 секунд.',
-  disclaimer: 'Сервіс незалежний і не пов\u2019язаний із ЗОЕ.',
+  dataSource: 'Дані з yasno.ua (ДТЕК «Київські електромережі»), перевіряємо кожні 20 секунд.',
+  disclaimer: 'Сервіс незалежний і не пов\u2019язаний із Yasno та ДТЕК.',
   loading: 'Завантаження…',
   loadError: 'Не вдалося завантажити',
   retry: 'Повторити',
@@ -212,7 +212,7 @@ export const uk: Dict = {
 };
 
 export const ru: Dict = {
-  appName: 'Свет Запорожья ⚡ График отключений',
+  appName: 'Свет Киева ⚡ График отключений',
   onlyMine: 'Только мои',
   allQueues: 'Все очереди',
   noMineHint: 'Мои очереди не выбраны — выберите ниже',
@@ -227,7 +227,7 @@ export const ru: Dict = {
   lightIn: (dur) => `свет через ${dur}`,
   stillLeft: (dur) => `ещё ${dur}`,
   lightAllDay: 'свет весь день',
-  updatedZoe: (t) => `Обновлено ЗОЕ о ${t}`,
+  updatedZoe: (t) => `Обновлено Yasno о ${t}`,
   staleBanner: (t) => `⚠️ Данные могут быть устаревшими (последнее обновление ${t})`,
   queueToday: (q) => `Очередь ${q}, сегодня`,
   queueTomorrow: (q) => `Очередь ${q}, завтра`,
@@ -247,7 +247,7 @@ export const ru: Dict = {
   noAddresses: 'Пока нет сохранённых адресов',
   addAddress: '➕ Добавить адрес',
   queueSuffix: (q) => `· очередь ${q}`,
-  inexactWarn: '⚠️ Этого дома нет в списках ЗОЕ, очередь может быть неточной.',
+  inexactWarn: '⚠️ Этого дома нет в списках Yasno, очередь может быть неточной.',
   rename: 'Название',
   delete: '🗑️ Удалить',
   deleteConfirm: 'Удалить этот адрес?',
@@ -260,9 +260,9 @@ export const ru: Dict = {
   saveError: 'Не удалось сохранить адрес',
   limit10: 'Максимум 10 адресов — сперва удалите лишний',
   exactMark: '✓',
-  mapTitle: 'Карта отключений Запорожья',
+  mapTitle: 'Карта отключений Киева',
   mapToday: (time, updated) =>
-    updated ? `Сегодня, ${time} · по графику ЗОЭ (обновлено ${updated})` : `Сегодня, ${time} · по графику ЗОЭ`,
+    updated ? `Сегодня, ${time} · по графику Yasno (обновлено ${updated})` : `Сегодня, ${time} · по графику Yasno`,
   mapNoSchedule: 'Графика на сегодня ещё нет',
   cntOut: (n) => `🔴 ${n} без света`,
   cntPower: (n) => `🟡 ${n} со светом`,
@@ -272,7 +272,7 @@ export const ru: Dict = {
   nowBtn: '⏮ Сейчас',
   legendOut: 'Нет света',
   legendPower: 'Есть свет',
-  legendOsm: 'Нет в списках ЗОЭ',
+  legendOsm: 'Нет в списках Yasno',
   layerLights: '💡 Свет',
   layerQueues: '🎨 Очереди',
   mapSearchPlaceholder: 'Улица и дом, напр. Соборный 150',
@@ -281,23 +281,23 @@ export const ru: Dict = {
   mapNoResults: 'Ничего не найдено',
   mapSaveAddr: 'Сохранить адрес',
   mapSaved: '✅ Сохранено',
-  mapOsmNote: 'Этих домов нет в списках ЗОЭ — очередь неизвестна',
+  mapOsmNote: 'Этих домов нет в списках Yasno — очередь неизвестна',
   mapLoadError: 'Не удалось загрузить данные карты',
   mapUpdated: (time) => `обновлено ${time}`,
   mapGeocoded: (a, b) => `${a.toLocaleString('ru-RU')} из ${b.toLocaleString('ru-RU')} домов с координатами`,
   mapQueueUnknown: 'неизвестна',
   queue21Hint: 'В городе нет жилых адрес этой очереди',
   mapFooter:
-    'Дома и улицы © OpenStreetMap, очереди из списков адресов ЗОЭ. Карта показывает график, а не фактическое состояние сети.',
+    'Дома и улицы © OpenStreetMap, очереди по данным Yasno. Карта показывает график, а не фактическое состояние сети.',
   mapBack: '← Расписание',
   allQueuesTitle: 'Все очереди, сегодня',
   tomorrowNoneHead:
-    'Официального графика ещё нет. ЗОЕ обычно публикует его накануне между 19:30 и 22:00, и я сразу пришлю.',
+    'Официального графика ещё нет. Yasno обычно публикует его накануне между 19:30 и 22:00, и я сразу пришлю.',
   tomorrowNoneOutage: 'Сегодня действуют отключения, так что завтра они тоже вероятны.',
   tomorrowNoneLight: 'Сегодня отключений не было, так что завтра могут и не выключить.',
   support: '💛 Поддержать проект',
-  dataSource: 'Данные с zoe.com.ua, проверяем каждые 20 секунд.',
-  disclaimer: 'Сервис независим и не связан с ЗОЕ.',
+  dataSource: 'Данные с yasno.ua (ДТЕК «Київські електромережі»), проверяем каждые 20 секунд.',
+  disclaimer: 'Сервис независим и не связан с Yasno и ДТЕК.',
   loading: 'Загрузка…',
   loadError: 'Не удалось загрузить',
   retry: 'Повторить',

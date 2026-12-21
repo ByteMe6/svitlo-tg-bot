@@ -14,9 +14,16 @@ const boolFromString = z.preprocess(
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
+/**
+ * Фолбек імені бота (рішення №1: лишаємо поточний username, доки не
+ * створимо нового — змінюється через BOT_USERNAME у .env). Єдине джерело
+ * для серверних fallback'ів; у webapp — свій константа (окремий бандл).
+ */
+export const BOT_USERNAME_DEFAULT = 'CheckEnergyZPBot';
+
 const schema = z.object({
   BOT_TOKEN: z.string().min(10, 'BOT_TOKEN обовʼязковий (ТЗ §1.2)'),
-  BOT_USERNAME: z.string().default('CheckEnergyZPBot'),
+  BOT_USERNAME: z.string().default(BOT_USERNAME_DEFAULT),
   DATABASE_URL: z.string().default('postgres://svitlo:svitlo@db:5432/svitlo'),
   TZ: z.string().default('Europe/Kyiv'),
   POLL_SECONDS: z.coerce.number().int().min(5).default(60),

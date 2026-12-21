@@ -821,3 +821,134 @@ export function repairUrgentText(opts: {
 ${opts.label}: ${opts.address}
 ДТЕК сообщает про ${kind} до ${opts.toHhmm}.`;
 }
+
+// --- Етап 14: централізація inline-рядків (кнопки, слова екранів) -------------
+// RU-дзеркало секції texts.ts: той самий набір ключів і MenuAction.
+
+/** Дія кнопки(reply-)меню §4.3; див. MENU_ACTIONS. */
+export type MenuAction =
+  | 'check'
+  | 'today'
+  | 'tomorrow'
+  | 'addresses'
+  | 'why'
+  | 'more'
+  | 'support'
+  | 'settings'
+  | 'map'
+  | 'stub';
+
+// --- Підписи кнопок головного меню (§4.3; check/today/tomorrow — SIGNATURES) --
+export const MENU_BTN_ADDRESSES = '📍 Мои адреса';
+export const MENU_BTN_MAP = '🗺 Карта';
+export const MENU_BTN_SETTINGS = '🔔 Настройки';
+export const MENU_BTN_SUPPORT = '💛 Поддержать';
+export const WHY_TITLE = '🔦 Почему нет света?';
+export const MORE_TITLE = '☰ Ещё';
+
+/** §4.3: підпис → дія головного меню (RU). Набір дій ідентичний UA-каталогу. */
+export const MENU_ACTIONS: Record<string, MenuAction> = {
+  [SIGNATURES.check]: 'check',
+  [SIGNATURES.today]: 'today',
+  [SIGNATURES.tomorrow]: 'tomorrow',
+  [MENU_BTN_ADDRESSES]: 'addresses',
+  [WHY_TITLE]: 'why',
+  [MENU_BTN_MAP]: 'map',
+  [MENU_BTN_SETTINGS]: 'settings',
+  [MORE_TITLE]: 'more',
+  [MENU_BTN_SUPPORT]: 'support',
+};
+
+// --- §9.1: швидкі нагадування на екрані /start --------------------------------
+export const REM_PICK_30 = '⏰ 30 мин';
+export const REM_PICK_10 = '⏰ 10 мин';
+export const REM_PICK_NONE = 'Не нужно';
+
+// --- §5.1: підтвердження підписки на черги -------------------------------------
+export function queuesAddedLine(qs: QueueId[]): string {
+  return `✅ Очереди ${qs.join(', ')} добавлены.`;
+}
+
+// --- §9.11.4 / §4.4: кнопки екрана «поділитися» та списку адрес ----------------
+export const POSTER_BTN = '🖨 Объявление для подъезда';
+export const SEND_CHAT_BTN = '📨 Отправить график в чат';
+export const NEIGHBORS_BTN = '📤 Соседям';
+export const HOME_CHAT_BTN = '🏠 В чат дома';
+export const CHANNEL_BTN = '📢 Канал с графиком всех очередей';
+export const SUPPORT_BTN = '💛 Поддержать проект';
+
+// --- §9.2: слова екрана «перевірити зараз» --------------------------------------
+export const POWER_ON = 'Свет есть';
+export const NEXT_OUTAGE = 'Следующее отключение';
+export const NO_MORE_TODAY = 'По графику сегодня больше отключений нет';
+export const NO_LIGHT_UNTIL = 'Света нет до';
+export const LIGHT_UNTIL_SUFFIX = (hhmm: string): string => `, дальше свет до ${hhmm}`;
+export const NO_OUTAGES_REST = ', дальше по графику без отключений до конца дня';
+
+// --- Загальні короткі слова ------------------------------------------------------
+export const UPDATED_WORD = 'обновлено';
+export const ADDRESSES_TITLE = '📍 Мои адреса';
+export const WORD_QUEUE = 'очередь';
+export const YOUR_QUEUE = 'Ваша очередь';
+export const TODAY_BY_SCHEDULE = 'Сегодня по графику:';
+export const ANSWER_DONE = 'Готово';
+/** Коротке «отключений нет» (напр., у сповіщенні про зміну графіка). */
+export const NO_OUTAGES_SHORT = 'отключений нет';
+
+// --- §8.3: швидкі назви збереженої адреси ----------------------------------------
+export const LBL_HOME = 'Дом';
+export const LBL_PARENTS = 'Родители';
+export const LBL_WORK = 'Работа';
+export const LBL_DACHA = 'Дача';
+export const LBL_CUSTOM = 'Своё название';
+
+// --- §9.16: примітка «по графику должно было быть светло» у зверненні ------------
+export const APPEAL_NOTE = '(по графику должно было быть светло)';
+
+// --- §6.8: помилка надсилання картки в чат будинку -------------------------------
+export const SEND_FAILED_CHAT = 'Не удалось отправить — проверьте, что бот в этом чате.';
+
+/** §6.8: фолбек-назва групи без заголовка («Чат» однаковою в UK та RU). */
+export const CHAT_FALLBACK = (chatId: string | number): string => `Чат ${chatId}`;
+
+// --- §9.5/§10.14: кнопки «немає світла / світло є» --------------------------------
+export const NO_POWER_BTN = '❌ Нет света';
+export const POWER_ON_BTN = '✅ Свет есть';
+
+// --- §9.9/§9.7.1: типи робіт (ZOЕ-спадок; для Києва — ДТЕК) -----------------------
+export const REPAIR_PLANNED = 'плановые';
+export const REPAIR_URGENT = 'срочные';
+export const REPAIR_EMERGENCY = 'аварийные';
+
+// --- Кнопки клавіатур (keyboards.ts) ----------------------------------------------
+export const BTN_DELETE = '🗑 Удалить';
+export const BTN_SAVE = '💾 Сохранить адрес';
+export const BTN_NOT_MINE = '🚫 Это не мой адрес';
+export const TRY_WHY_BTN = '🔦 Попробовать «Почему нет света?»';
+export const MORE_STAT = '📊 Статистика';
+export const MORE_SHARE = '🤝 Поделиться';
+export const MORE_HELP = '❓ Справка';
+export const MORE_FEEDBACK = '✉️ Обратная связь';
+export const LANG_BTN = '🌐 Мова / Язык';
+export const BACK_BTN = '⬅️ Назад';
+export const UNIT_MIN = 'мин';
+export const QUIET_OFF_BTN = 'Выключить тихий режим';
+
+// --- §6.2: підписи кнопок сітки налаштувань ---------------------------------------
+export const SET_QUEUES = '⚙️ Мои очереди';
+export const SET_REMINDERS = '⏰ Напоминания';
+export const SET_QUIET = '🌙 Тихий режим';
+export const SET_MORNING = 'Утренний график';
+export const SET_QUIET_DAYS = 'Тихие дни';
+export const SET_RETURN = 'Свет вернётся';
+export const SET_WEEKLY = 'Итоги недели';
+export const SET_PINNED = 'Статус в закрепе';
+export const SET_SOUND = 'Звук';
+export const SET_CLEANUP = 'Старые изменения';
+export const SET_NEIGHBORS = 'Вопросы от соседей';
+export const SET_CHANGE_BTNS = 'Кнопки «Предупредить соседей»';
+export const SET_VIEW = '🎨 Вид графика';
+
+// --- §6.4: кнопки «у момент», коли світло має повернутися ---------------------------
+export const REM_AT_MOMENT = '💡✅ В момент, когда свет должен вернуться';
+export const REM_AT_MOMENT_OFF = '💡 В момент, когда свет должен вернуться';

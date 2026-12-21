@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   ApiError,
+  BOT_USERNAME_FALLBACK,
   type MapDataResponse,
   type MapHouse,
   type QueueId,
@@ -87,9 +88,9 @@ function styleForTheme(url: string | null, light: boolean): string | null {
   return url.replace(/\/styles\/[^/?#]+\/?$/, '/styles/positron');
 }
 
-type Props = { lang: Lang };
+type Props = { lang: Lang; botUsername: string | null };
 
-export default function MapView({ lang }: Props) {
+export default function MapView({ lang, botUsername }: Props) {
   const d = useMemo(() => getDict(lang), [lang]);
 
   const [data, setData] = useState<MapDataResponse | null>(null);
@@ -363,9 +364,9 @@ export default function MapView({ lang }: Props) {
   }, [selectedQueueId, selectedStreet, selected, saveState]);
 
   const whyLink = useCallback((): string => {
-    const user = 'CheckEnergyZPBot';
+    const user = botUsername ?? BOT_USERNAME_FALLBACK;
     return `https://t.me/${user}?start=why`;
-  }, []);
+  }, [botUsername]);
 
   const openWhy = useCallback((): void => {
     const tg = webApp();

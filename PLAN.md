@@ -220,6 +220,19 @@ EC M, кеш за payload ≤500), друкований аркуш A4 + 48 см�
 Бек-ап ЗОЕ-текстів: `backup/zoe-2026-12-21/` + тег
 `zoe-texts-backup-2026-12-21`. Логіка не змінювалася.
 
+**Централізація текстів [x] виконано (21.12.2026)** — усі inline-рядки
+uk/ru з `handlers.ts`, `keyboards.ts`, `notify/engine.ts` винесено в
+каталоги (`texts.ts`/`texts-ru.ts`: заголовки екранів, кнопки меню/
+налаштувань, лічильники Repair/delete, «Чат N», обгортки сповіщень).
+Новий модуль `src/poster-texts.ts` — HTML-шаблон постера під Київ
+(Yasno, фолбек-посилання `yasno.ua`); `poster.ts` лишив параметри/QR і
+re-export. Webapp `i18n.ts`: appName/mapTitle/dataSource/disclaimer —
+Yasno/Київ. Фолбек імені бота сконсолідовано в `config.BOT_USERNAME_DEFAULT`
+(+ дзеркало `BOT_USERNAME_FALLBACK` у webapp `api.ts`; MapView тепер
+приймає `botUsername` з props). Новий тест `test/texts-parity.test.ts`
+(паритет ключів UK/RU — раніше не контролювався, бо locale.ts кастує
+RU до `typeof uk`). Тестів 216; tsc/vitest/build чисті (backend і webapp).
+
 **Наступний: інтеграція Києва в бота (етап 14, кроки 2+)** — адреси
 Києва замість ЗОЕ-шерстів, FSM пошуку адреси, сповіщення за адресою
 без вибору черги; далі етапи 11–13.

@@ -178,7 +178,7 @@ export default function App() {
   if (isMapScreen) {
     return (
       <Suspense fallback={<div className="app loading-screen">{d.loading}</div>}>
-        <MapView lang={lang} />
+        <MapView lang={lang} botUsername={me?.botUsername ?? null} />
       </Suspense>
     );
   }

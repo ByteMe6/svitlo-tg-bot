@@ -12,6 +12,7 @@ import { validateInitData } from './api/initdata.js';
 import { RateLimiter } from './api/rate-limit.js';
 import { createApiRouter, type AuthedRequest } from './api/routes.js';
 import { getQrSvg, normalizePosterParams, qrDeepLink, renderPosterPage } from './poster.js';
+import { BOT_USERNAME_DEFAULT } from './config.js';
 import { recordAnalytics } from './storage/analytics.js';
 
 export type ServerDeps = {
@@ -51,7 +52,7 @@ export function startServer(port: number, pool: Pool, deps: ServerDeps): Server 
   // --- Публічний постер «Оголошення для під'їзду» (ТЗ §11.3) ----------------
   // Без авторизації: QR генерується сервером, JS лише для друку/масштабу.
   // Кеш обмежений за payload'ом (унікальних QR мало).
-  const posterUsername = deps.botUsername || 'CheckEnergyZPBot';
+  const posterUsername = deps.botUsername || BOT_USERNAME_DEFAULT;
   const sendPoster = async (req: Request, res: Response): Promise<void> => {
     try {
       const sp = new URLSearchParams(req.originalUrl.split('?').slice(1).join('?'));

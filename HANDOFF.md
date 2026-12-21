@@ -567,3 +567,40 @@ live (https://svitlo.samedy.xyz/poster/).
   `src/poster.ts`, i18n webapp, `BOT_USERNAME=CheckEnergyZPBot`,
   ім'я/канал бота в BotFather.
 - Деплой: образ перебудовано, healthz 200, індекс адрес стартує.
+
+## Централізація текстів і постер під Київ (21.12.2026)
+
+Продовження «Тексти бота переписано під Київ»: решта ЗП-сліди в
+user-коді прибрані, рядки сконцентовано в каталогах.
+
+- `src/bot/texts.ts` / `texts-ru.ts`: додано секцію централізації —
+  заголовки екранів (ADDRESSES_TITLE, WHY_TITLE, MORE_TITLE), кнопки
+  меню (MENU_BTN_* + MENU_ACTIONS), підказки вибору нагадувань
+  (REM_PICK_*), REPAIR_*/BTN_*/LBL_*/MORE_*/SET_*/REM_AT_MOMENT*,
+  NO_POWER_BTN/POWER_ON_BTN, CHAT_FALLBACK тощо. RU-дзеркало
+  повне (parity-тест нижче).
+- `src/bot/handlers.ts`, `src/bot/keyboards.ts`, `src/notify/engine.ts`:
+  усі inline `lang === 'ru' ? … : …` замінено на `getT(lang)`; меню
+  дій тепер будується з `MENU_ACTIONS` обох каталогів (латентний баг:
+  RU-користувачі не мали дії «🗺 Карта» — тепер мають).
+- Новий `src/poster-texts.ts`: HTML-шаблон постера під Київ
+  («за графіком Yasno», «ДТЕК», фолбек-посилання `yasno.ua` замість
+  checkenergy.zp.ua — рішення замовника №2). `src/poster.ts` лишив
+  чисту логіку (параметри, QR, кеш SVG) + re-export;
+  `test/poster.test.ts` оновлено (футер → yasno.ua).
+- Webapp `src/webapp/src/i18n.ts`: appName «Світло Києва/Света Киева»,
+  mapTitle «… Києва/Киева», updatedZoe → «Оновлено Yasno»,
+  dataSource → yasno.ua (ДТЕК «Київські електромережі»),
+  disclaimer → «не пов'язаний із Yasno та ДТЕК», списки ЗОЕ → Yasno.
+- Фолбек імені бота: `config.BOT_USERNAME_DEFAULT` ('CheckEnergyZPBot'
+  — рішення №1, змінюється через BOT_USERNAME у .env) + дзеркало
+  `BOT_USERNAME_FALLBACK` у `src/webapp/src/api.ts` (окремий бандл).
+  `server.ts`, `api/routes.ts`, Addresses.tsx, MapView.tsx більше не
+  хардкодять; MapView приймає `botUsername` з props (App.tsx).
+- Новий `test/texts-parity.test.ts`: однаковий набір експортів UK/RU +
+  значення string/function/object (раніше паритет контролювався лише
+  вручну — locale.ts кастує RU до `typeof uk`).
+- Залишиться на кроки 2+ (Етап 14): центр/дані мапи (ZOЕ-будинки),
+  канал у CHANNEL_URL, ім'я бота в BotFather.
+- Тестів 216 (214 + 2 parity); tsc --noEmit, vitest, npm run build і
+  webapp (tsc + vite build) — чисті.

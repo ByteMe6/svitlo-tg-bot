@@ -6,7 +6,7 @@
 // кнопки «Чому немає світла?» і «Додати адресу» — під карткою.
 
 import { useRef, useState } from 'react';
-import { api, ApiError, type SavedAddress, type SearchMatch } from '../api';
+import { api, ApiError, BOT_USERNAME_FALLBACK, type SavedAddress, type SearchMatch } from '../api';
 import type { Dict } from '../i18n';
 import { webApp, hapticImpact } from '../tg';
 
@@ -67,7 +67,7 @@ export default function Addresses({ addresses, botUsername, onMutated, onError, 
   }
 
   function whyLink(): string {
-    const user = botUsername ?? 'CheckEnergyZPBot';
+    const user = botUsername ?? BOT_USERNAME_FALLBACK;
     return `https://t.me/${user}?start=why`;
   }
 

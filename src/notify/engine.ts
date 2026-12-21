@@ -286,11 +286,9 @@ export class Watcher {
         const nowWithoutLight =
           variant === 'cancelled' || variant === 'tomorrow'
             ? ''
-            : (newRanges.length > 0
+            : newRanges.length > 0
               ? rangeString(newRanges)
-              : lang === 'ru'
-                ? 'отключений нет'
-                : 'відключень немає');
+              : t.NO_OUTAGES_SHORT;
         const text = t.scheduleChangeText({
           variant,
           queueTitle: title,
@@ -562,8 +560,8 @@ export class Watcher {
         // Текст і кнопки — мовою отримувача (кнопки ті самі, що на §9.5).
         const text = t.neighborAlert(queue, count, street, urgent ? others : null);
         const kb = new InlineKeyboard()
-          .text(lang === 'ru' ? '❌ Нет света' : '❌ Немає світла', `nb:no:${queue}`)
-          .text(lang === 'ru' ? '✅ Свет есть' : '✅ Світло є', `nb:yes:${queue}`);
+          .text(t.NO_POWER_BTN, `nb:no:${queue}`)
+          .text(t.POWER_ON_BTN, `nb:yes:${queue}`);
         const quiet = inQuietWindow(
           hhmmKyiv(now),
           settings.quietFrom ?? '00:00',
