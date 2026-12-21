@@ -57,18 +57,31 @@ export function queueGridKb(selected: QueueId[]): InlineKeyboard {
 }
 
 /**
- * §9.7.3: рядок на адресу — [назва → перейменування, 🗑 Видалити].
- * Рядки `[📤 Сусідам, 🏠 У чат будинку]` і `[🖨 Оголошення для під'їзду]` —
- * етапи 7/10 (share/чат), поки відкладені.
+ * §9.7.3/§4.4: рядок на адресу — [назва → перейменування, 🗑 Видалити].
+ * Після списку (ТЗ §4.4): `[🔦 Чому немає світла?]`, `[📤 Сусідам,
+ * 🏠 У чат будинку]` та `[🖨 Оголошення для під'їзду]` (web_app на /poster/).
+ * URL передаються готовими — keyboards.ts лишається чистим конструктором
+ * без знань про config.
  */
-export function addressListKb(addresses: SavedAddress[], lang: 'uk' | 'ru' = 'uk'): InlineKeyboard {
+export function addressListKb(
+  addresses: SavedAddress[],
+  lang: 'uk' | 'ru' = 'uk',
+  extra?: { shareUrl?: string; posterUrl?: string },
+): InlineKeyboard {
   const del = lang === 'ru' ? '🗑 Удалить' : '🗑 Видалити';
   const why = lang === 'ru' ? '🔦 Почему нет света?' : '🔦 Чому немає світла?';
   const kb = new InlineKeyboard();
   for (const a of addresses) {
     kb.text(labelDisplay(a.label, lang), `arename:${a.id}`).text(del, `adel:${a.id}`).row();
   }
-  kb.text(why, 'why').row();
+  kb.text(why, 'why');
+  if (extra?.shareUrl) {
+    kb.url(lang === 'ru' ? '📤 Соседям' : '📤 Сусідам', extra.shareUrl);
+  }
+  kb.text(lang === 'ru' ? '🏠 В чат дома' : '🏠 У чат будинку', 'home:pick').row();
+  if (extra?.posterUrl) {
+    kb.webApp(lang === 'ru' ? "🖨 Объявление для подъезда" : "🖨 Оголошення для під'їзду", extra.posterUrl).row();
+  }
   return kb;
 }
 

@@ -11,6 +11,8 @@ import type { ScheduleService } from './bot/schedule-service.js';
 import { validateInitData } from './api/initdata.js';
 import { RateLimiter } from './api/rate-limit.js';
 import { createApiRouter, type AuthedRequest } from './api/routes.js';
+import { getQrSvg, normalizePosterParams, qrDeepLink, renderPosterPage } from './poster.js';
+import { recordAnalytics } from './storage/analytics.js';
 
 export type ServerDeps = {
   /** BOT_TOKEN — для перевірки підпису initData (ТЗ §13). */
@@ -24,6 +26,8 @@ export type ServerDeps = {
   supportUrl?: string;
   /** URL стилю тайлів «Карти» (MAP_STYLE_URL, ТЗ §11.2). */
   mapStyleUrl?: string;
+  /** Публичный хост сайту (WEBAPP_BASE_URL) — футер постера (ТЗ §11.3). */
+  siteUrl?: string;
 };
 
 /** ТЗ §13: 60 запитів/хвилину на користувача. */
@@ -42,6 +46,47 @@ export function startServer(port: number, pool: Pool, deps: ServerDeps): Server 
     } catch {
       res.status(503).json({ status: 'degraded', db: 'down' });
     }
+  });
+
+  // --- Публічний постер «Оголошення для під'їзду» (ТЗ §11.3) ----------------
+  // Без авторизації: QR генерується сервером, JS лише для друку/масштабу.
+  // Кеш обмежений за payload'ом (унікальних QR мало).
+  const posterUsername = deps.botUsername || 'CheckEnergyZPBot';
+  const sendPoster = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const sp = new URLSearchParams(req.originalUrl.split('?').slice(1).join('?'));
+      const { address, queues } = normalizePosterParams(sp);
+      const qrSvg = await getQrSvg(qrDeepLink(posterUsername, queues));
+      res
+        .status(200)
+        .set('Content-Type', 'text/html; charset=utf-8')
+        .set('Cache-Control', 'public, max-age=60')
+        .send(renderPosterPage({ botUsername: posterUsername, siteUrl: deps.siteUrl, address, queues, qrSvg }));
+    } catch (err) {
+      logger.error({ err: String(err) }, 'помилка рендера постера');
+      res.status(500).type('text/plain').send('Помилка генерації постера');
+    }
+  };
+  app.get(['/poster', '/poster/'], (req, res) => { void sendPoster(req, res); });
+
+  // Аналітичний beacon друку (ТЗ §11.5.8): публічний, без initData, не більше
+  // одного разу за відкриття (клієнт гарантує; тут — м'який ліміт на IP).
+  const posterLimiter = new RateLimiter({ limit: 10, windowMs: 60_000 });
+  app.post('/api/hit/poster', express.json({ limit: '4kb' }), (req: Request, res: Response) => {
+    const ip = req.ip || 'unknown';
+    if (!posterLimiter.check(`poster:${ip}`).allowed) {
+      res.status(204).end();
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    void recordAnalytics(pool, {
+      event: 'poster_print',
+      a: typeof body.a === 'string' ? body.a : '',
+      q: typeof body.q === 'string' ? body.q : '',
+      u: typeof body.u === 'string' ? body.u : '',
+      via: typeof body.via === 'string' ? body.via : '',
+    });
+    res.status(204).end();
   });
 
   // --- API мінізастосунка (ТЗ §13) ------------------------------------------

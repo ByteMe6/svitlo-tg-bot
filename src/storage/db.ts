@@ -161,6 +161,24 @@ CREATE INDEX IF NOT EXISTS idx_osm_building_latlng ON osm_building (lat, lng);
 ALTER TABLE schedules ADD COLUMN IF NOT EXISTS cancelled_json jsonb NOT NULL DEFAULT '[]'::jsonb;
 `,
   },
+  {
+    // Етап 10 (ТЗ §11.5.8): аналітика подій — поки що лише poster_print
+    // (POST /api/hit/poster). Таблиця загальна на майбутні події сайту
+    // (§11.5.8); персональних даних і IP тут немає, адреси — обрізані.
+    version: 6,
+    sql: `
+CREATE TABLE IF NOT EXISTS analytics_events (
+  id     bigserial PRIMARY KEY,
+  event  text        NOT NULL,
+  a      text        NOT NULL DEFAULT '',
+  q      text        NOT NULL DEFAULT '',
+  u      text        NOT NULL DEFAULT '',
+  via    text        NOT NULL DEFAULT '',
+  at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_analytics_events_at ON analytics_events (event, at);
+`,
+  },
 ];
 
 export async function migrate(pool: Pool): Promise<void> {

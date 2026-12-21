@@ -58,6 +58,8 @@ async function main(): Promise<void> {
     botUsername: config.BOT_USERNAME,
     supportUrl: config.SUPPORT_URL,
     mapStyleUrl: config.MAP_STYLE_URL,
+    // Футер постера «Графік усіх черг: …» (ТЗ §11.3).
+    siteUrl: config.WEBAPP_BASE_URL,
   });
 
   const bot = createBot(config, { pool, schedules, repairs: repairsCache });

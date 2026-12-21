@@ -23,6 +23,7 @@ import { loadStreetGeoMap, houseCoords } from '../storage/street-geo.js';
 import { parseAddressQuery, buildAddressIndex } from '../core/addresses.js';
 import type { AddressIndex } from '../protocol/index.js';
 import { hhmmKyiv } from '../core/time.js';
+import { qrDeepLink, qrStartPayload } from '../poster.js';
 
 /** Користувач, вкладений auth-міделвеаром (ТЗ §13). */
 export type AuthedRequest = Request & { user?: { id: number; languageCode?: string } };
@@ -207,6 +208,34 @@ export function createApiRouter(deps: ApiDeps): Router {
       updatedAt: payload.updatedAt,
       stale: payload.stale,
       ranges: day?.ranges[q] ?? [],
+    });
+  });
+
+  // GET /api/poster?queue=&address= — дані для аркуша A4 (ТЗ §13).
+  // Сама сторінка публічна (GET /poster/, SSR); цей ендпоінт — JSON-представлення
+  // для клієнтів, які будують власний друк.
+  router.get('/poster', (req: AuthedRequest, res: Response) => {
+    const rawQ = req.query.queue;
+    const queuesRaw = Array.isArray(rawQ) ? rawQ : rawQ === undefined ? [] : [rawQ];
+    const queues: QueueId[] = [];
+    for (const v of queuesRaw) {
+      for (const part of String(v).split(',')) {
+        const q = part.trim();
+        if (isQueueId(q) && !queues.includes(q)) queues.push(q);
+      }
+    }
+    const address = String(req.query.address ?? '').trim().slice(0, 80) || null;
+    const sp = new URLSearchParams();
+    if (address) sp.set('a', address);
+    for (const q of queues) sp.append('q', q);
+    const qs = sp.toString();
+    res.set('Cache-Control', 'public, max-age=60');
+    res.json({
+      address,
+      queues,
+      qrPayload: qrStartPayload(queues),
+      deepLink: qrDeepLink(deps.botUsername ?? 'CheckEnergyZPBot', queues),
+      pageUrl: `/poster/${qs ? `?${qs}` : ''}`,
     });
   });
 

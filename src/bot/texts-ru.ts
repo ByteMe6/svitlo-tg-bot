@@ -49,6 +49,10 @@ export const START_2 = 'Меню внизу экрана 👇 Полная сп�
 /** /menu: главную клавиатуру можно «потерять» — команда показывает её снова. */
 export const MENU_HINT = 'Главное меню — под экраном 👇';
 
+/** Етап 10 (ТЗ §11.3): супровідний текст web_app-кнопки постера. */
+export const POSTER_OPEN =
+  'Нажмите «Открыть», чтобы посмотреть лист A4 и распечатать его.';
+
 export function startQueuesLine(queues: QueueId[]): string {
   return `Сейчас у вас сохранены очереди: ${queues.join(', ')}.`;
 }

@@ -45,6 +45,10 @@ export const START_2 = 'Меню внизу екрана 👇 Повна дов�
 /** /menu: головну клавітуру можна «втратити» — команда показує її знову. */
 export const MENU_HINT = 'Головне меню — під екраном 👇';
 
+/** Етап 10 (ТЗ §11.3): супровідний текст web_app-кнопки постера. */
+export const POSTER_OPEN =
+  "Натисніть «Відкрити», щоб переглянути аркуш A4 та роздрукувати його.";
+
 export function startQueuesLine(queues: QueueId[]): string {
   return `Зараз у вас збережені черги: ${queues.join(', ')}.`;
 }

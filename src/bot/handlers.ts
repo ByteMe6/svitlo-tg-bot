@@ -65,6 +65,7 @@ import {
   setChatState,
 } from '../storage/notifications.js';
 import { loadSettings, labelDisplay, mergedQueues, queueTitle } from './settings.js';
+import { posterPageUrl } from '../poster.js';
 import type { ScheduleService } from './schedule-service.js';
 import {
   computeOutageStats,
@@ -258,6 +259,26 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const addresses = await listUserAddresses(pool, userId);
     const queues = mergedQueues(settings.queues, addresses.map((a) => a.queue));
     return { settings, addresses, queues };
+  }
+
+  /**
+   * Етап 10 (ТЗ §11.3): URL публічної сторінки постера для web_app-кнопок.
+   * Адреса — перша з чергою (вона ж найімовірніша «домашня»); черга — її
+   * черга, інакше перша з підписок. Порожньо, якщо WEBAPP_BASE_URL не задано.
+   */
+  function posterLinkFor(addresses: SavedAddress[], queues: QueueId[]): string {
+    const base = config.WEBAPP_BASE_URL.replace(/\/$/, '');
+    if (!base) return '';
+    const a = addresses.find((x) => x.queue) ?? addresses[0] ?? null;
+    const address = a ? `${a.city}, ${a.street}, ${a.house}` : null;
+    const q: QueueId[] = a?.queue ? [a.queue] : queues.slice(0, 1);
+    return posterPageUrl(base, address, q);
+  }
+
+  /** §9.11.4: personal share URL для «📤 Сусідам» (текст — з каталогу §9). */
+  function neighborsShareUrl(lang: 'uk' | 'ru'): string {
+    const text = getT(lang).shareNeighborsText(config.BOT_USERNAME);
+    return `https://t.me/share/url?url=${encodeURIComponent(`https://t.me/${config.BOT_USERNAME}`)}&text=${encodeURIComponent(text)}`;
   }
 
   // --- /start (§9.0–9.1) -----------------------------------------------------------
@@ -647,7 +668,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
   // --- /share (§9.11.4): поділитися з сусідами -----------------------------------------
 
   async function shareScreen(ctx: Context): Promise<void> {
-    const { settings, queues } = await userQueues(ctx);
+    const { settings, addresses, queues } = await userQueues(ctx);
     const lang = settings.lang ?? 'uk';
     const t = getT(lang);
     const q = queues[0];
@@ -655,21 +676,22 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       await reply(ctx, t.NO_QUEUES_HINT, { reply_markup: queueGridKb(settings.queues) });
       return;
     }
-    const shareUrl =
-      `https://t.me/share/url?url=${encodeURIComponent(`https://t.me/${config.BOT_USERNAME}`)}` +
-      `&text=${encodeURIComponent(t.shareNeighborsText(config.BOT_USERNAME))}`;
+    const shareUrl = neighborsShareUrl(lang);
+    // Етап 10 (ТЗ §11.3): постер відкривається web_app-кнопкою на публічну
+    // SSR-сторінку /poster/; якщо WEBAPP_BASE_URL не задано — стара заглушка.
+    const posterUrl = posterLinkFor(addresses, queues);
+    const posterLabel =
+      lang === 'ru' ? '🖨 Объявление для подъезда' : "🖨 Оголошення для під'їзду";
     const kb = new InlineKeyboard()
       // §9.11.4: «надіслати графік у чат» — через inline-режим (§6.7).
       .switchInline(lang === 'ru' ? '📨 Отправить график в чат' : '📨 Надіслати графік у чат', q)
       .row()
       .url(lang === 'ru' ? '📤 Соседям' : '📤 Сусідам', shareUrl)
       .text(lang === 'ru' ? '🏠 В чат дома' : '🏠 У чат будинку', 'home:pick')
-      .row()
-      .text(
-        lang === 'ru' ? "🖨 Объявление для подъезда" : "🖨 Оголошення для під'їзду",
-        'stub:poster',
-      )
-      .row()
+      .row();
+    if (posterUrl) kb.webApp(posterLabel, posterUrl);
+    else kb.text(posterLabel, 'stub:poster');
+    kb.row()
       .text(
         lang === 'ru' ? '📢 Канал с графиком всех очередей' : '📢 Канал з графіком усіх черг',
         'stub:channel',
@@ -879,8 +901,14 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       lines.push('');
     }
     lines.push(t.ADDRESSES_ADD_HINT);
+    // Етап 10 (ТЗ §4.4): після списку — «📤 Сусідам» і web_app-кнопка
+    // «🖨 Оголошення для під'їзду» на першу адресу з чергою.
+    const posterUrl = posterLinkFor(addresses, []);
     await reply(ctx, lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd(), {
-      reply_markup: addressListKb(addresses, lang),
+      reply_markup: addressListKb(addresses, lang, {
+        shareUrl: neighborsShareUrl(lang),
+        posterUrl: posterUrl || undefined,
+      }),
     });
   }
 
@@ -1690,8 +1718,29 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       return;
     }
 
-    // Етапи 10/11: оголошення для під'їзду та канал — поки заглушки.
-    if (data === 'stub:poster' || data === 'stub:channel') {
+    // Етап 10 (ТЗ §11.3): постер — у старих повідомленнях кнопка ще
+    // callback-на; відповідаємо web_app-кнопкою на публічну /poster/.
+    if (data === 'stub:poster') {
+      await answer();
+      const lang = await langOf(ctx);
+      const tt = getT(lang);
+      const { addresses, queues } = await userQueues(ctx);
+      const posterUrl = posterLinkFor(addresses, queues);
+      if (posterUrl) {
+        await reply(ctx, tt.POSTER_OPEN, {
+          reply_markup: new InlineKeyboard().webApp(
+            lang === 'ru' ? '🖨 Объявление для подъезда' : "🖨 Оголошення для під'їзду",
+            posterUrl,
+          ),
+        });
+      } else {
+        await reply(ctx, tt.NOT_READY);
+      }
+      return;
+    }
+
+    // Етап 11: канал — поки заглушка.
+    if (data === 'stub:channel') {
       await answer();
       await reply(ctx, t.NOT_READY);
       return;

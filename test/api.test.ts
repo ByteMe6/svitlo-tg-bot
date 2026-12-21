@@ -23,11 +23,20 @@ function authHeader(userId = USER_ID): string {
 
 type Row = Record<string, unknown>;
 
-function createFakePool(): { pool: Pool; state: { addresses: Row[]; settings: Record<string, unknown>; nextId: number } } {
+function createFakePool(): {
+  pool: Pool;
+  state: {
+    addresses: Row[];
+    settings: Record<string, unknown>;
+    nextId: number;
+    analytics: Array<{ event: string; a?: string; q?: string; u?: string; via?: string }>;
+  };
+} {
   const state = {
     addresses: [] as Row[],
     settings: { lang: 'uk', queues: [] as string[] } as Record<string, unknown>,
     nextId: 1,
+    analytics: [] as Array<{ event: string; a?: string; q?: string; u?: string; via?: string }>,
   };
   const today: DaySchedule = {
     date: '2026-12-18',
@@ -65,6 +74,18 @@ function createFakePool(): { pool: Pool; state: { addresses: Row[]; settings: Re
       // Етап 9: координати вулиць для /api/map/*.
       if (s.includes('FROM street_geo')) {
         return { rows: [{ street_norm: 'шевченка', lat: 47.85, lng: 35.12 }], rowCount: 1 };
+      }
+
+      // Етап 10: beacon постера → пишемо подію у фейковий state.
+      if (s.includes('INSERT INTO analytics_events')) {
+        state.analytics.push({
+          event: String(params?.[0] ?? ''),
+          a: typeof params?.[1] === 'string' ? params[1] : undefined,
+          q: typeof params?.[2] === 'string' ? params[2] : undefined,
+          u: typeof params?.[3] === 'string' ? params[3] : undefined,
+          via: typeof params?.[4] === 'string' ? params[4] : undefined,
+        });
+        return { rows: [], rowCount: 1 };
       }
 
       if (s.includes('count(*)')) {
@@ -136,6 +157,7 @@ beforeAll(async () => {
     botUsername: 'TestSvitloBot',
     supportUrl: 'https://example.org/support',
     mapStyleUrl: 'https://tiles.openfreemap.org/styles/dark',
+    siteUrl: 'https://svitlo.example.org',
   });
   await new Promise((r) => server.once('listening', r));
   const addr = server.address();
@@ -429,5 +451,97 @@ describe('«Карта» API (Етап 9, ТЗ §11.2)', () => {
   it('/api/map/status?minute=abc → 400', async () => {
     const r = await api('/api/map/status?minute=abc', { auth: authHeader(504) });
     expect(r.status).toBe(400);
+  });
+});
+
+describe('Постер «Оголошення для підʼїзду» (Етап 10, ТЗ §11.3)', () => {
+  it('GET /poster/ → 200 HTML із QR-SVG, адресою й чергами', async () => {
+    const res = await fetch(base + '/poster/?a=' + encodeURIComponent('вул. Шевченка, 10') + '&q=5.2&q=6.1');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/html');
+    const html = await res.text();
+    expect(html).toContain('вул. Шевченка, 10');
+    expect(html).toContain('<svg');
+    expect(html).toContain('</svg>');
+    expect(html).toContain('5.2');
+    expect(html).toContain('6.1');
+    expect(html).toContain('https://svitlo.example.org');
+  });
+
+  it('GET /poster (без слеша) → те саме', async () => {
+    const res = await fetch(base + '/poster');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/html');
+  });
+
+  it('GET /poster без параметрів → сторінка-заглушка (QR генерується, не текст)', async () => {
+    const res = await fetch(base + '/poster/');
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain('<svg'); // QR є, але payload «poster» — усередині точок QR
+    expect(html).not.toContain('class="plate"'); // без адреси — без плашок черг
+  });
+
+  it('POST /api/hit/poster → 204 і запис події', async () => {
+    const before = fake.state.analytics.length;
+    const res = await fetch(base + '/api/hit/poster', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ a: 'вул. Шевченка, 10', q: '5.2,6.1', u: 'tg_bot', via: 'button' }),
+    });
+    expect(res.status).toBe(204);
+    expect(fake.state.analytics.length).toBe(before + 1);
+    expect(fake.state.analytics.at(-1)).toEqual({
+      event: 'poster_print',
+      a: 'вул. Шевченка, 10',
+      q: '5.2,6.1',
+      u: 'tg_bot',
+      via: 'button',
+    });
+  });
+
+  it('POST /api/hit/poster із сміттям → 204, поля обрізані', async () => {
+    const res = await fetch(base + '/api/hit/poster', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ a: 'а'.repeat(200), q: 123, via: 'x'.repeat(50) }),
+    });
+    expect(res.status).toBe(204);
+    const row = fake.state.analytics.at(-1)!;
+    expect(row.a).toHaveLength(80);
+    expect(row.q).toBe(''); // не-рядок → порожньо
+    expect(row.via).toHaveLength(16);
+  });
+
+  it('POST /api/hit/poster без тіла → 204 (подія без полів)', async () => {
+    const res = await fetch(base + '/api/hit/poster', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    expect(res.status).toBe(204);
+    expect(fake.state.analytics.at(-1)?.event).toBe('poster_print');
+  });
+
+  it('GET /api/poster (auth) → JSON із pageUrl/qrPayload/deepLink', async () => {
+    const r = await api(
+      '/api/poster?queue=5.2,6.1&queue=9.9&address=' + encodeURIComponent('вул. Шевченка, 10'),
+      { auth: authHeader(801) },
+    );
+    expect(r.status).toBe(200);
+    expect(r.headers.get('cache-control')).toBe('public, max-age=60');
+    expect(r.body).toMatchObject({
+      address: 'вул. Шевченка, 10',
+      queues: ['5.2', '6.1'], // 9.9 відкинуто
+      qrPayload: '5.2-6.1',
+      deepLink: 'https://t.me/TestSvitloBot?start=5.2-6.1',
+      // URLSearchParams кодує пробіл як '+', тож очікуємо той самий формат.
+      pageUrl: '/poster/?a=%D0%B2%D1%83%D0%BB.+%D0%A8%D0%B5%D0%B2%D1%87%D0%B5%D0%BD%D0%BA%D0%B0%2C+10&q=5.2&q=6.1',
+    });
+  });
+
+  it('GET /api/poster без auth → 401', async () => {
+    const r = await api('/api/poster');
+    expect(r.status).toBe(401);
   });
 });
