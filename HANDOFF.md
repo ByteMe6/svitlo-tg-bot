@@ -483,3 +483,60 @@ reply-клавітуру (§4.3), якщо вона «зникла» з поля
 - `src/index.ts`: `/menu` додано в `setMyCommands`.
 - Документація: ТЗ §5 (рядок у таблиці команд) і §9.13 (рядок у тексті
   довідки), PLAN.md («Поточний статус»).
+
+## Етап 10: «Оголошення для під'їзду» (21.12.2026)
+
+Публічний постер A4 з QR-кодом — ТЗ §11.3. Задеплойжено і перевірено
+live (https://svitlo.samedy.xyz/poster/).
+
+- **`src/poster.ts`** — уся чиста логика: `normalizePosterParams`
+  (`?a=` адреса ≤80 символів, `?q=` черги повторювані/через кому,
+  валідація `QueueId`), `qrStartPayload` (черги через `-`, без черг —
+  `poster`), `qrDeepLink` (`https://t.me/{bot}?start=…`),
+  `posterPageUrl`, `getQrSvg` (пакет `qrcode`, EC M, margin 2, SVG,
+  кеш за payload ≤500 записів), `renderPosterPage` (SSR HTML: A4,
+  сітка чекбоксів 1.1…6.2, плашки черг, 48 смужок для відривання з
+  @ботом, `noindex`, beacon-скрипт на `beforeprint`/кнопку).
+- **Міграція v6** (`src/storage/db.ts`): `analytics_events`
+  (event/a/q/u/via/created_at). **`src/storage/analytics.ts`**:
+  `recordAnalytics` — помилки БД не кидаємо (beacon не ламає сторінку),
+  clamp полів (80/64/32/16).
+- **`src/server.ts`**: `GET /poster|/poster/` — публічні (без auth),
+  Cache-Control 60с; `POST /api/hit/poster` — публічний, JSON ≤4kb,
+  окремий RateLimiter 10/хв на IP, завжди 204.
+- **`src/api/routes.ts`**: `GET /api/poster?queue=&address=` (auth) →
+  JSON `{address, queues, qrPayload, deepLink, pageUrl}` для TMA.
+- **Бот** (`src/bot/handlers.ts`): кнопка «Оголошення» в екрані обміну
+  адресою — `web_app` на `/poster/?a=…&q=…`; без `WEBAPP_BASE_URL` —
+  fallback текстова кнопка `stub:poster` (текст `POSTER_OPEN`).
+  Нові тексти `POSTER_OPEN`/`MENU_HINT` з паритетом uk/ru.
+- **Тести**: `test/poster.test.ts` (парсинг, QR, рендер, XSS-екранування,
+  48 смужок, кеш SVG) + інтеграційні в `test/api.test.ts` (fake pool:
+  `INSERT INTO analytics_events`, /poster 200, beacon 204+запис,
+  /api/poster JSON/401). Всього 214 тестів green.
+- **Live-перевірка**: /healthz 200, /poster/ 200 (15.7 KB, QR SVG),
+  POST /api/hit/poster 204 → рядок `poster_print` у БД, публічний
+  тунель 200.
+
+## Етап 14 крок 1: парсер Києва (21.12.2026)
+
+Рішення замовника №2 (PLAN.md): продукт переходить на Київ —
+адресна модель, черги користувачеві НЕ пропонуються; група з 60
+внутрішніх визначається автоматично за адресою. Парсери ЗОЕ не
+чіпалися (залишаються в коді як пам'ять, невикористані).
+
+- **`src/sources/kyiv-yasno.ts`**: чисті парсери + тонкі HTTP-
+  обгортки до JSON-API Yasno/ДТЕК `https://app.yasno.ua/api/blackout-
+  service/public/shutdowns` (регіон 25, ДСО 902, без auth):
+  - пошук вулиць/будинків (`addresses/v2/streets|houses`),
+  - група адреси (`addresses/v2/group` → `{group, subgroup}`; 404 → null),
+  - планові відключення по 60 групах (`regions/25/dsos/902/planned-
+    outages`: today/tomorrow, слоти — хвилини від півночі,
+    `Definite`/`NotPlanned`, статуси `ScheduleApplies`/`WaitingForSchedule`),
+  - тижневий прогноз по адресі (`probable-outages`).
+- **Фікстура** `test/fixtures/kyiv-planned-outages.json` — жива
+  відповідь API (21.12.2026), 21 тест (`test/kyiv-yasno.test.ts`).
+- **`scripts/smoke-kyiv.ts`** — live-смоук: 60 груп із відключеннями,
+  оновлено 20:30; ланцюг «Хрещатик → 20-22 → група 1.1» OK.
+- далі (кроки 2+): інтеграція в бота — адреси Києва, FSM пошуку
+  адреси, сповіщення без вибору черги.
