@@ -672,16 +672,24 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const lang = settings.lang ?? 'uk';
     const t = getT(lang);
     const q = queues[0];
-    if (!q) {
-      await reply(ctx, t.NO_QUEUES_HINT, { reply_markup: queueGridKb(settings.queues) });
-      return;
-    }
-    const shareUrl = neighborsShareUrl(lang);
-    // Етап 10 (ТЗ §11.3): постер відкривається web_app-кнопкою на публічну
-    // SSR-сторінку /poster/; якщо WEBAPP_BASE_URL не задано — стара заглушка.
+    // Етап 10 (ТЗ §11.3): URL публічного постера; web_app-кнопка, або
+    // текстова заглушка, якщо WEBAPP_BASE_URL не задано.
     const posterUrl = posterLinkFor(addresses, queues);
     const posterLabel =
       lang === 'ru' ? '🖨 Объявление для подъезда' : "🖨 Оголошення для під'їзду";
+    const posterRow = (kb: InlineKeyboard): InlineKeyboard => {
+      if (posterUrl) kb.webApp(posterLabel, posterUrl);
+      else kb.text(posterLabel, 'stub:poster');
+      return kb;
+    };
+    if (!q) {
+      // Постер не залежить від черги (QR → start=poster), тож кнопка є
+      // навіть без виборів — інакше «🖨» зникає для нових користувачів.
+      const kb = posterRow(queueGridKb(settings.queues)).row();
+      await reply(ctx, t.NO_QUEUES_HINT, { reply_markup: kb });
+      return;
+    }
+    const shareUrl = neighborsShareUrl(lang);
     const kb = new InlineKeyboard()
       // §9.11.4: «надіслати графік у чат» — через inline-режим (§6.7).
       .switchInline(lang === 'ru' ? '📨 Отправить график в чат' : '📨 Надіслати графік у чат', q)
@@ -689,8 +697,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       .url(lang === 'ru' ? '📤 Соседям' : '📤 Сусідам', shareUrl)
       .text(lang === 'ru' ? '🏠 В чат дома' : '🏠 У чат будинку', 'home:pick')
       .row();
-    if (posterUrl) kb.webApp(posterLabel, posterUrl);
-    else kb.text(posterLabel, 'stub:poster');
+    posterRow(kb);
     kb.row()
       .text(
         lang === 'ru' ? '📢 Канал с графиком всех очередей' : '📢 Канал з графіком усіх черг',
