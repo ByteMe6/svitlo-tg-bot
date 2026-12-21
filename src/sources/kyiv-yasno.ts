@@ -23,8 +23,9 @@
 // тонкі. Слоти графіка: minutes від півночі, type 'Definite' = відключення,
 // 'NotPlanned' = світло; status дня: 'ScheduleApplies' | 'WaitingForSchedule'.
 
-import type { TimeRange } from '../model/types.js';
+import type { DaySchedule, TimeRange } from '../model/types.js';
 import { BROWSER_USER_AGENT } from './http.js';
+import type { Source, SourceFetchOpts } from './types.js';
 
 /** База API (zod-сумісний базовий URL із бандла Yasno: n7.API). */
 export const KYIV_API_BASE =
@@ -301,3 +302,44 @@ export async function fetchKyivWeekForecast(
   });
   return parseKyivWeekForecast(await getJson(url, opts));
 }
+
+// --- Адаптер під загальний контракт Source (ланцюг core/chain.ts) ------------
+
+/**
+ * Джерело 'kyiv_yasno': один запит planned-outages → графіки [сьогодні,
+ * завтра] по всіх 60 групах. Правила відбору днів:
+ *  - день потрапляє в DaySchedule, лише якщо його status === 'applies'
+ *    (графік опубліковано); 'waiting' (ще очікуємо) — день пропускаємо;
+ *  - якщо обидва дні 'waiting' → []: ланцюг лишає попередній стан у БД
+ *    замість «світло весь день» для всіх 60 груп одразу.
+ * Ключі ranges — ключі груп Yasno ('1.1'…'60.1'); порожній масив =
+ * відключень немає (світло весь день для групи).
+ */
+export const kyivYasnoSource: Source = {
+  name: 'kyiv_yasno',
+  async fetch(opts: SourceFetchOpts): Promise<DaySchedule[]> {
+    const sched = await fetchKyivSchedule({ timeoutMs: opts.timeoutMs });
+    const out: DaySchedule[] = [];
+    for (const dayKey of ['today', 'tomorrow'] as const) {
+      const ranges: Partial<Record<string, TimeRange[]>> = {};
+      let date = '';
+      let anyPublished = false;
+      for (const [key, days] of Object.entries(sched.groups)) {
+        const day = days[dayKey];
+        if (day.status !== 'applies') continue;
+        anyPublished = true;
+        if (day.date && !date) date = day.date;
+        ranges[key] = day.outages;
+      }
+      if (!anyPublished || !date) continue;
+      out.push({
+        date,
+        updatedAt: sched.updatedAt,
+        ranges,
+        source: kyivYasnoSource.name,
+        fetchedAt: new Date(),
+      });
+    }
+    return out;
+  },
+};

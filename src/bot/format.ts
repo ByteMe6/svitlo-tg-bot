@@ -245,7 +245,8 @@ export function computeOutageStats(
   const startHours = new Map<number, number>();
   const endHours = new Map<number, number>();
   for (const day of days) {
-    const all = Object.values(day.ranges).flat();
+    // Partial<Record<…>> → Object.values може дати undefined (string-ключі)
+    const all = Object.values(day.ranges).flat().filter((r): r is TimeRange => r !== undefined);
     if (all.length > 0) daysWithOutage += 1;
     for (const r of all) {
       const sh = Math.floor(toMinutes(r.start) / 60);

@@ -3,12 +3,13 @@
 // перетворень. Мережі не торкаємось — HTTP-обгортки тонкі.
 
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, afterEach } from 'vitest';
 import {
   fetchKyivStreets,
   isoToKyivHhmm,
   kyivApiUrl,
   kyivGroupKey,
+  kyivYasnoSource,
   minutesToHhmm,
   parseKyivAddressList,
   parseKyivDay,
@@ -213,4 +214,80 @@ describe('parseKyivWeekForecast', () => {
 // HTTP-обгортка компілюється і приймає opts (живий виклик — у smoke-скрипті).
 it('fetchKyivStreets — функція визначена', () => {
   expect(typeof fetchKyivStreets).toBe('function');
+});
+
+describe('kyivYasnoSource (адаптер Source, офлайн)', () => {
+  const realFetch = globalThis.fetch;
+
+  function stubFetch(payload: unknown): void {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as unknown as typeof fetch;
+  }
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it('жива фікстура → один DaySchedule: applies-день, 60 ключів груп', async () => {
+    stubFetch(fixture('kyiv-planned-outages.json'));
+    const days = await kyivYasnoSource.fetch({ timeoutMs: 1000, today: '2026-12-21' });
+    expect(days).toHaveLength(1); // завтра ще waiting → день пропускаємо
+    const d = days[0]!;
+    expect(d.date).toBe('2026-12-21');
+    expect(d.updatedAt).toBe('20:30');
+    expect(d.source).toBe('kyiv_yasno');
+    expect(Object.keys(d.ranges)).toHaveLength(60);
+    expect(d.ranges['1.1']).toEqual([
+      { start: '06:00', end: '11:00' },
+      { start: '14:30', end: '21:00' },
+    ]);
+    expect(d.ranges['60.1']).toBeDefined();
+  });
+
+  it('обидва дні waiting → [] (ланцюг лишає попередній стан)', async () => {
+    const payload: Record<string, unknown> = {};
+    for (let i = 1; i <= 60; i++) {
+      payload[`${i}.1`] = {
+        today: { date: '2026-12-22T00:00:00+02:00', status: 'WaitingForSchedule', slots: [] },
+        tomorrow: { date: '2026-12-23T00:00:00+02:00', status: 'WaitingForSchedule', slots: [] },
+      };
+    }
+    stubFetch(payload);
+    const days = await kyivYasnoSource.fetch({ timeoutMs: 1000, today: '2026-12-22' });
+    expect(days).toEqual([]);
+  });
+
+  it('today applies + tomorrow applies → два дні з різними датами', async () => {
+    const payload: Record<string, unknown> = {
+      '3.1': {
+        today: {
+          date: '2026-12-21T00:00:00+02:00',
+          status: 'ScheduleApplies',
+          slots: [{ start: 60, end: 120, type: 'Definite' }],
+        },
+        tomorrow: {
+          date: '2026-12-22T00:00:00+02:00',
+          status: 'ScheduleApplies',
+          slots: [], // світло весь день → ключ присутній з порожнім масивом
+        },
+      },
+    };
+    stubFetch(payload);
+    const days = await kyivYasnoSource.fetch({ timeoutMs: 1000, today: '2026-12-21' });
+    expect(days).toHaveLength(2);
+    expect(days[0]!.date).toBe('2026-12-21');
+    expect(days[0]!.ranges['3.1']).toEqual([{ start: '01:00', end: '02:00' }]);
+    expect(days[1]!.date).toBe('2026-12-22');
+    expect(days[1]!.ranges['3.1']).toEqual([]);
+  });
+
+  it('HTTP-помилка → кидок (ланцюг переходить до наступного джерела)', async () => {
+    globalThis.fetch = (async () => new Response('boom', { status: 500 })) as unknown as typeof fetch;
+    await expect(
+      kyivYasnoSource.fetch({ timeoutMs: 1000, today: '2026-12-21' }),
+    ).rejects.toThrow(/HTTP 500/);
+  });
 });

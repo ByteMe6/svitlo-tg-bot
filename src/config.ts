@@ -33,6 +33,11 @@ const schema = z.object({
   REFRESH_BEFORE_NOTIFY: boolFromString.default(true),
   HTTP_TIMEOUT: z.coerce.number().int().min(1).default(30),
   SOURCES: z.string().default('zoe_site,zoe_channel'),
+  // Етап 14 (PLAN.md): режим адреси/черги. 'kyiv' — адреса за довідником
+  // Yasno/ДТЕК, 60 груп визначаються автоматично (вибору черг немає);
+  // 'zoe' — контур ЗОЕ (12 черг ГПВ, пікер черг, мапа). У київському
+  // режимі джерело примусово 'kyiv_yasno', а SOURCES ігнорується.
+  ADDRESS_MODE: z.enum(['kyiv', 'zoe']).default('kyiv'),
   // Етап 3 (ТЗ §3.5): оновлення індексу адрес — 2 рази на добу.
   ADDRESS_SHEETS_TIMES: z.string().default('06:00,18:00'),
   WEBAPP_BASE_URL: z.string().default(''),
