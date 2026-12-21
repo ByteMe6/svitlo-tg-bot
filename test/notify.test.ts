@@ -203,7 +203,7 @@ describe('repairPlannedText (§10.8)', () => {
       fromHhmm: '09:00',
       toHhmm: '16:00',
     });
-    expect(t).toContain('🛠 Завтра планові роботи ЗОЕ');
+    expect(t).toContain('🛠 Завтра планові роботи ДТЕК');
     expect(t).toContain('з 09:00 до 16:00');
   });
 });
