@@ -407,9 +407,24 @@ async function resolveAddresses(pool: Pool, limit: number | null): Promise<void>
     return p;
   }
 
+  // Кеш «id вулиці ДТЕК → усі будинки»: один запит houses на вулицю замість
+  // запиту на кожен будинок (78k адрес → ~3k запитів).
+  const housesCache = new Map<number, Promise<Awaited<ReturnType<typeof fetchKyivHouses>>>>();
+  function getDtekHouses(streetId: number) {
+    let p = housesCache.get(streetId);
+    if (!p) {
+      p = withRetry(() => fetchKyivHouses(streetId, '', { timeoutMs: HTTP_TIMEOUT })).catch(
+        () => [],
+      );
+      housesCache.set(streetId, p);
+    }
+    return p;
+  }
+
   // Глобальна черга з обмеженою паралельністю (вулиці з 1 будинком теж
   // не блокують інші), оновлення в БД — пакетами.
-  const CONC = Number(process.env.KYIV_RESOLVE_CONC ?? 30);
+  // Помірна паралельність: при CONC≥30 ДТЕК віддає антибот-челендж.
+  const CONC = Number(process.env.KYIV_RESOLVE_CONC ?? 8);
   let resolved = 0;
   let done = 0;
   let idx = 0;
@@ -441,9 +456,7 @@ async function resolveAddresses(pool: Pool, limit: number | null): Promise<void>
       try {
         const dtekStreet = await getDtekStreet(item.street);
         if (!dtekStreet) continue;
-        const houses = await withRetry(() =>
-          fetchKyivHouses(dtekStreet.id, item.house, { timeoutMs: HTTP_TIMEOUT }),
-        );
+        const houses = await getDtekHouses(dtekStreet.id);
         const house = pickHouse(houses, item.house);
         if (!house) continue;
         const ref = await withRetry(() =>
