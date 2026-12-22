@@ -1091,6 +1091,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
           (which === 'today' ? (lang === 'ru' ? 'сегодня' : 'сьогодні') : lang === 'ru' ? 'завтра' : 'завтра'),
         subtitle: formatDateHuman(dayForDate.date, lang) + (updated ? ` · ${t.UPDATED_WORD} ${updated}` : ''),
         ranges,
+        nowHhmm: which === 'today' ? hhmmKyiv() : undefined,
       });
       await ctx.api
         .sendPhoto(ctx.chat.id, new InputFile(png, `schedule-${date}.png`), SILENT)
