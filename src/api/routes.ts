@@ -6,12 +6,8 @@ import { Router, type Request, type Response } from 'express';
 import type { Pool } from 'pg';
 import type { QueueId, TimeRange, DaySchedule } from '../model/types.js';
 import { isKyivGroupKey, isQueueId, QUEUE_IDS } from '../model/types.js';
-import {
-  fetchKyivGroup,
-  fetchKyivHouses,
-  fetchKyivStreets,
-  kyivGroupKey,
-} from '../sources/kyiv-yasno.js';
+import { kyivGroupKey } from '../sources/kyiv-yasno.js';
+import { KyivDirectory } from '../sources/kyiv-directory.js';
 import type { ScheduleService } from '../bot/schedule-service.js';
 import { loadSettings, mergedQueues } from '../bot/settings.js';
 import { currentStatus } from '../bot/format.js';
@@ -159,6 +155,9 @@ export function createApiRouter(deps: ApiDeps): Router {
   const { pool, schedules } = deps;
   /** Етап 14: київський режим — пошук адрес через API Yasno/ДТЕК. */
   const kyivMode = deps.kyivMode === true;
+  // Задача 4.7: один кешований довідник ДТЕК на процес (TTL 5 хв) — ним
+  // користуються і пошук адрес, і нові «мапні» ендпоінти за адресами.
+  const kyivDir = kyivMode ? new KyivDirectory({ timeoutMs: KYIV_TIMEOUT_MS }) : null;
   const getIndex = createIndexCache(pool);
   const router = Router();
 
@@ -266,8 +265,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       return;
     }
     // Етап 14 (kyiv): довідник ДТЕК — «вулиця [номер]» → група адреси.
-    if (kyivMode) {
-      const opts = { timeoutMs: KYIV_TIMEOUT_MS };
+    if (kyivMode && kyivDir) {
       // Ділимо на назву вулиці та (можливий) номер будинку: «Хрещатик 22»,
       // «Хрещатик, 22а». Без номера вулицю уточнювати не будемо — даємо
       // перші будинки кращого збігу, користувач уточнить сам.
@@ -275,7 +273,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       const streetPart = (m?.[1] ?? q).trim();
       const housePart = (m?.[2] ?? '').trim();
       try {
-        const streets = await fetchKyivStreets(streetPart, opts);
+        const streets = await kyivDir.streets(streetPart);
         const results: {
           queue: QueueId;
           exact: boolean;
@@ -286,11 +284,11 @@ export function createApiRouter(deps: ApiDeps): Router {
         // З номером — до 3 збігів вулиць; без номера — лише кращий збіг.
         const streetLimit = housePart ? 3 : 1;
         for (const s of streets.slice(0, streetLimit)) {
-          const houses = (await fetchKyivHouses(s.id, housePart, opts)).slice(0, 10);
+          const houses = (await kyivDir.houses(s.id, housePart)).slice(0, 10);
           // Група для кожного будинку — паралельно; індивідуальні помилки
           // (404/тайм-аут) просто пропускаємо.
           const refs = await Promise.all(
-            houses.map((h) => fetchKyivGroup(s.id, h.id, opts).catch(() => null)),
+            houses.map((h) => kyivDir.group(s.id, h.id).catch(() => null)),
           );
           for (let i = 0; i < houses.length; i++) {
             const ref = refs[i];
@@ -331,6 +329,88 @@ export function createApiRouter(deps: ApiDeps): Router {
     });
   });
 
+  // ---------- «Карта» за адресами (задача 4.7, рішення №3 задача 4) ----------
+  // Київська модель: НЕ 20 тис. маркерів, а пошук вулиці → список будинків
+  // із групою та станом на сьогодні. Оптимізації: кеш довідника ДТЕК (TTL
+  // 5 хв, екземпляр вище), Cache-Control 60 с, жорсткі ліміти відповідей.
+
+  // GET /api/map/streets?q= — пошук вулиць через довідник ДТЕК (макс. 10).
+  router.get('/map/streets', async (req: AuthedRequest, res: Response) => {
+    if (!kyivMode || !kyivDir) {
+      res.status(404).json(apiError('not_found', 'Мапа доступна лише в київському режимі').body);
+      return;
+    }
+    const q = String(req.query.q ?? '').trim();
+    if (!q) {
+      res.status(400).json(apiError('bad_request', 'Параметр q обовʼязковий').body);
+      return;
+    }
+    // Менше 2 символів у ДТЕК не запитуємо — шум замість результату.
+    if (q.length < 2) {
+      res.set('Cache-Control', 'public, max-age=60');
+      res.json({ streets: [] });
+      return;
+    }
+    try {
+      const streets = await kyivDir.streets(q);
+      res.set('Cache-Control', 'public, max-age=60');
+      res.json({
+        streets: streets.slice(0, 10).map((s) => ({ id: s.id, name: s.value })),
+      });
+    } catch (err) {
+      logger.warn({ err: String(err), q }, 'kyiv map streets API error');
+      res.status(502).json(apiError('upstream', 'Довідник ДТЕК тимчасово недоступний').body);
+    }
+  });
+
+  // GET /api/map/houses?streetId=&q= — будинки на вулиці (макс. 20) + група
+  // кожного будинку (довідник ДТЕК) + інтервали групи на сьогодні з БД
+  // (schedules.today()). Стан «зараз» фронтенд рахує сам із ranges.
+  router.get('/map/houses', async (req: AuthedRequest, res: Response) => {
+    if (!kyivMode || !kyivDir) {
+      res.status(404).json(apiError('not_found', 'Мапа доступна лише в київському режимі').body);
+      return;
+    }
+    const streetId = Number(req.query.streetId);
+    if (!Number.isInteger(streetId) || streetId <= 0) {
+      res.status(400).json(apiError('bad_request', 'Потрібен валідний streetId').body);
+      return;
+    }
+    const q = String(req.query.q ?? '').trim();
+    const day = await schedules.today();
+    const dayRanges = day?.ranges ?? {};
+    try {
+      const houses = (await kyivDir.houses(streetId, q)).slice(0, 20);
+      // Групи — паралельно; індивідуальні помилки (404/тайм-аут) пропускаємо:
+      // будинок без групи на мапі не показуємо.
+      const refs = await Promise.all(
+        houses.map((h) => kyivDir.group(streetId, h.id).catch(() => null)),
+      );
+      const list: { id: number; house: string; group: QueueId; ranges: TimeRange[] }[] = [];
+      for (let i = 0; i < houses.length; i++) {
+        const ref = refs[i];
+        if (!ref) continue;
+        const group = kyivGroupKey(ref);
+        list.push({
+          id: houses[i]!.id,
+          house: houses[i]!.value,
+          group,
+          ranges: dayRanges[group] ?? [],
+        });
+      }
+      res.set('Cache-Control', 'public, max-age=60');
+      res.json({
+        streetId,
+        date: day?.date ?? null,
+        updatedAt: day ? schedules.updatedLabel(day) : null,
+        houses: list,
+      });
+    } catch (err) {
+      logger.warn({ err: String(err), streetId, q }, 'kyiv map houses API error');
+      res.status(502).json(apiError('upstream', 'Довідник ДТЕК тимчасово недоступний').body);
+    }
+  });
+
   // POST /api/address {street, house, label?} — зберегти адресу (ТЗ §8.3).
   router.post('/address', async (req: AuthedRequest, res: Response) => {
     const userId = req.user!.id;
@@ -353,17 +433,16 @@ export function createApiRouter(deps: ApiDeps): Router {
     }
     // Етап 14 (kyiv): черга — ключ Yasno з результатів пошуку; якщо її немає
     // (застарілий клієнт), резолвимо групу через довідник ДТЕК.
-    if (kyivMode) {
-      const opts = { timeoutMs: KYIV_TIMEOUT_MS };
+    if (kyivMode && kyivDir) {
       let queue: QueueId | null =
         typeof body.queue === 'string' && isKyivGroupKey(body.queue) ? body.queue : null;
       if (!queue) {
         try {
-          const streets = await fetchKyivStreets(street, opts);
+          const streets = await kyivDir.streets(street);
           const best = streets[0];
           if (best) {
-            const houses = await fetchKyivHouses(best.id, house, opts);
-            const ref = houses[0] ? await fetchKyivGroup(best.id, houses[0].id, opts) : null;
+            const houses = await kyivDir.houses(best.id, house);
+            const ref = houses[0] ? await kyivDir.group(best.id, houses[0].id) : null;
             if (ref) queue = kyivGroupKey(ref);
           }
         } catch (err) {

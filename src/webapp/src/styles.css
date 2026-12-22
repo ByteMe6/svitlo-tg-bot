@@ -1149,3 +1149,117 @@ body {
   color: var(--hint);
   margin: 0;
 }
+
+/* --- Задача 4.7: київська мапа «за адресами» (пошукова модель) --------------- */
+
+/* Тайлів більше немає — екран скролиться, як звичайна сторінка. */
+.map-kyiv {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.kyiv-body {
+  position: relative;
+  z-index: 400;
+  padding: 64px 12px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.kyiv-body .map-top {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 8px;
+  padding: 0 12px;
+  box-sizing: border-box;
+}
+
+/* Список будинків вулиці */
+.kyiv-houses {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kyiv-house {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  width: 100%;
+  text-align: left;
+  background: var(--bg2);
+  border: 1px solid var(--sep);
+  border-radius: 10px;
+  padding: 10px 12px;
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.kyiv-house.active {
+  border-color: var(--accent);
+}
+
+.kyiv-house-name {
+  flex: 1 1 100%;
+  font-weight: 600;
+}
+
+.kyiv-house-hint {
+  flex: 1 1 100%;
+  font-size: 12px;
+  color: var(--hint);
+}
+
+/* Таймлайн доби обраного будинку */
+.kyiv-timeline-wrap {
+  margin-top: 4px;
+}
+
+.kyiv-timeline-title {
+  font-size: 12px;
+  color: var(--hint);
+  margin-bottom: 6px;
+}
+
+.kyiv-timeline {
+  position: relative;
+  height: 14px;
+  border-radius: 7px;
+  background: #43a047;
+  overflow: hidden;
+  border: 1px solid var(--sep);
+}
+
+.kyiv-timeline .seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.kyiv-timeline .seg.out {
+  background: #e53935;
+}
+
+.kyiv-timeline .seg.now {
+  width: 2px;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+.kyiv-timeline-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--hint);
+  margin-top: 3px;
+}
+

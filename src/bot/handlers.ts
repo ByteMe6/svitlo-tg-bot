@@ -67,6 +67,16 @@ import {
   listDeviations,
   type DeviationRow,
 } from '../storage/deviations.js';
+// Рішення №4.6: сусідські звіти «А у вас?».
+import { askNeighborsIfConfirmed } from '../notify/reports.js';
+import { insertReport } from '../storage/reports.js';
+// Рішення №5.1: довідка зі вкладками.
+import {
+  helpScreen,
+  HELP_CB_MAIN,
+  HELP_CB_OPEN,
+  HELP_MAIN_ID,
+} from './help-sections.js';
 import {
   getAppState,
   getChatState,
@@ -714,10 +724,9 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
   bot.command('help', async (ctx) => {
     if (!chatAllowed(ctx)) return;
     const lang = await langOf(ctx);
-    await reply(ctx, getT(lang).helpText(config.BOT_USERNAME), {
-      parse_mode: 'Markdown',
-      reply_markup: supportKb(config.SUPPORT_URL, lang),
-    });
+    // Рішення №5.1: вкладки замість «стіни тексту».
+    const { text, keyboard } = helpScreen(HELP_MAIN_ID, lang);
+    await reply(ctx, text, { reply_markup: keyboard });
   });
 
   bot.command('lang', async (ctx) => {
@@ -1192,6 +1201,32 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     });
   }
 
+  // Рішення №5.3: у чаті розробника (FEEDBACK_CHAT_ID) reply на копію
+  // фідбеку — надсилаємо текст користувачу, який його написав.
+  bot.on('message:text', async (ctx, next) => {
+    if (config.FEEDBACK_CHAT_ID && ctx.chat?.id === config.FEEDBACK_CHAT_ID) {
+      const replyTo = ctx.msg.reply_to_message?.message_id;
+      const text = ctx.msg.text.trim();
+      if (replyTo && text) {
+        const userId = await getAppState<number>(pool, `fb:${replyTo}`);
+        if (userId) {
+          await ctx.api
+            .sendMessage(
+              userId,
+              `💬 Відповідь розробника / Ответ разработчика:\n\n${text}`,
+            )
+            .then(() => logger.info({ userId }, 'відповідь розробника доставлена'))
+            .catch((e: unknown) =>
+              logger.warn({ err: String(e), userId }, 'відповідь розробнику не доставлена'),
+            );
+          return;
+        }
+        logger.warn({ replyTo }, 'фідбек-повідомлення без мапи — reply проігноровано');
+      }
+    }
+    return next();
+  });
+
   bot.on('message:text', async (ctx, next) => {
     if (!isPrivate(ctx) || !ctx.from) return next();
     const text = ctx.msg.text.trim();
@@ -1302,6 +1337,11 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
             config.FEEDBACK_CHAT_ID,
             `📬 Зворотній звʼязок від ${ctx.from.id} (${uname}):\n${text}`,
           )
+          .then(async (m) => {
+            // Рішення №5.3: відповідь розробника на це повідомлення
+            // (reply) іде назад користувачу. Зберігаємо мапу msgId → userId.
+            await setAppState(pool, `fb:${m.message_id}`, ctx.from.id);
+          })
           .catch((e: unknown) =>
             logger.warn({ err: String(e) }, 'не вдалося надіслати фідбек розробнику'),
           );
@@ -1460,6 +1500,15 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     // Етап 7: мова користувача для всіх гілок-відповідей (§12 ТЗ).
     const lang = await langOf(ctx);
     const t = getT(lang);
+
+    // Рішення №5.1: вкладки довідки.
+    if (data === HELP_CB_MAIN || data.startsWith(HELP_CB_OPEN)) {
+      await answer();
+      const id = data.startsWith(HELP_CB_OPEN) ? data.slice(HELP_CB_OPEN.length) : HELP_MAIN_ID;
+      const { text, keyboard } = helpScreen(id, lang);
+      await safeEdit(ctx, text, { reply_markup: keyboard });
+      return;
+    }
 
     // Донат зірками Telegram (XTR): рахунок-інвойс у чаті, без картки й банка.
     const donate = /^donate:(\d+)$/.exec(data);
@@ -1847,6 +1896,47 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
           ? t.DEVIATION_NO_POWER(q as QueueId, hhmm)
           : t.DEVIATION_POWER_BACK(q as QueueId, hhmm),
       );
+      // Рішення №4.6: звіт про відключення → за порогом 30 % користувачів
+      // черги розсилаємо «👀 А у вас?» (не частіше 1 разу/год на чергу).
+      if (kind === 'no_power') {
+        await askNeighborsIfConfirmed(
+          {
+            bot: {
+              api: {
+                sendMessage: (chatId, text, extra) =>
+                  ctx.api.sendMessage(chatId, text, extra as never),
+              },
+            },
+            pool,
+            isMuted: (id) => getAppState<boolean>(pool, `reports:mute:${id}`).then((v) => !!v),
+          },
+          q,
+          userId,
+          {
+            askTitle: T.REPORTS_ASK_TITLE,
+            askBody: T.REPORTS_ASK_BODY,
+            btnNo: T.REPORTS_BTN_NO,
+            btnOn: T.REPORTS_BTN_ON,
+            btnMute: T.REPORTS_BTN_MUTE,
+            callbackPrefix: 'nb2',
+          },
+        ).catch((e: unknown) => logger.warn({ err: String(e) }, 'звіти сусідів: помилка'));
+      }
+      return;
+    }
+
+    // Рішення №4.6: відповідь на запит «А у вас?» (розсилка з reports).
+    if (data.startsWith('nb2:')) {
+      const [, q, kindStr] = data.split(':');
+      if (!q || !kindStr) return answer();
+      if (kindStr === 'mute') {
+        await setAppState(pool, `reports:mute:${userId}`, true);
+        await answer(t.REPORTS_MUTE_DONE);
+        return;
+      }
+      const kind = kindStr === 'outage' ? 'outage' : 'power_on';
+      await insertReport(pool, { userId, chatId: null, queue: q, addressId: null, kind });
+      await answer(t.REPORTS_THANKS);
       return;
     }
 
@@ -1882,10 +1972,8 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       const item = data.slice(5);
       if (item === 'help') {
         await answer();
-        await reply(ctx, t.helpText(config.BOT_USERNAME), {
-          parse_mode: 'Markdown',
-          reply_markup: supportKb(config.SUPPORT_URL, lang),
-        });
+        const { text, keyboard } = helpScreen(HELP_MAIN_ID, lang);
+        await reply(ctx, text, { reply_markup: keyboard });
         return;
       }
       if (item === 'feedback') {

@@ -86,6 +86,26 @@ export type MapStatusResponse = {
   counters: { out: number; power: number };
 };
 
+// --- Задача 4.7: київська мапа «за адресами» ------------------------------------------------------
+
+/** Вулиця в довіднику ДТЕК. */
+export type MapStreet = { id: number; name: string };
+
+/** Будинок на вулиці: група Yasno + інтервали відключень групи на сьогодні. */
+export type MapHouseItem = {
+  id: number;
+  house: string;
+  group: QueueId; // ключ групи Yasno ('1.1'…'60.1')
+  ranges: TimeRange[];
+};
+
+export type MapHousesResponse = {
+  streetId: number;
+  date: string | null; // 'YYYY-MM-DD' (Europe/Kyiv); null — графіка ще немає
+  updatedAt: string | null;
+  houses: MapHouseItem[];
+};
+
 /** Помилка API у форматі сервера {error:{code,message}}. */
 export class ApiError extends Error {
   readonly code: string;
@@ -153,4 +173,13 @@ export const api = {
 
   mapStatus: (minute?: number): Promise<MapStatusResponse> =>
     apiFetch(minute === undefined ? '/api/map/status' : `/api/map/status?minute=${minute}`),
+
+  // --- Задача 4.7: київська мапа «за адресами» ---------------------------------------------------------
+  mapStreets: (q: string): Promise<{ streets: MapStreet[] }> =>
+    apiFetch(`/api/map/streets?q=${encodeURIComponent(q)}`),
+
+  mapHouses: (streetId: number, q = ''): Promise<MapHousesResponse> =>
+    apiFetch(
+      `/api/map/houses?streetId=${streetId}${q ? `&q=${encodeURIComponent(q)}` : ''}`,
+    ),
 };

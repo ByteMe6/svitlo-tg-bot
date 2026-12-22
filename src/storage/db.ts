@@ -179,6 +179,26 @@ CREATE TABLE IF NOT EXISTS analytics_events (
 CREATE INDEX IF NOT EXISTS idx_analytics_events_at ON analytics_events (event, at);
 `,
   },
+  {
+    // Рішення №4 п. 4.6: сусідські звіти «А у вас?» — фактичні відключення
+    // (kind: outage/power_on), черга Yasno 'N.M' або '' якщо невідомо.
+    // Дедуплікація (user+queue+kind не частіше ніж раз на 30 хв) — у коді
+    // (src/storage/reports.ts), тому UNIQUE-індекс не потрібен.
+    version: 7,
+    sql: `
+CREATE TABLE IF NOT EXISTS reports (
+  id          bigserial PRIMARY KEY,
+  user_id     bigint      NOT NULL,
+  chat_id     bigint,
+  queue       text        NOT NULL DEFAULT '',
+  address_id  integer,
+  kind        text        NOT NULL CHECK (kind IN ('outage', 'power_on')),
+  at          timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_reports_queue_at ON reports (queue, at DESC);
+CREATE INDEX IF NOT EXISTS idx_reports_user_at  ON reports (user_id, at DESC);
+`,
+  },
 ];
 
 export async function migrate(pool: Pool): Promise<void> {

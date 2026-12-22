@@ -88,6 +88,18 @@ export type Dict = {
   queue21Hint: string; // «У місті немає житлових адрес цієї черги»
   mapFooter: string; // © OpenStreetMap + застереження (§11.2)
   mapBack: string; // «← Розклад»
+  // Задача 4.7: мапа «за адресами» (Київ)
+  mapAddrSearch: string; // плейсхолер пошуку «Вулиця і будинок, напр. Хрещатик 22»
+  mapAddrHint: string; // «Почніть вводити назву вулиці»
+  mapNoStreets: string; // «Вулицю не знайдено»
+  mapNoHouses: string; // «Будинків на цій вулиці не знайдено»
+  mapDirError: string; // «Довідник ДТЕК тимчасово недоступний»
+  mapGroup: (q: string) => string; // «група 20.1»
+  mapOutUntil: (t: string) => string; // «немає світла до 15:00»
+  mapNextOutage: (a: string, b: string) => string; // «далі: з 15:00 до 20:00»
+  mapIntervals: string; // «графік: інтервали»
+  mapTimeline: string; // «Таймлайн доби»
+  mapHousesCount: (n: string) => string; // «22 будинки»
   // Усі черги
   allQueuesTitle: string; // «Усі черги, сьогодні»
   // Завтра без графіка (§11.1, точний текст ТЗ)
@@ -190,6 +202,17 @@ export const uk: Dict = {
   mapFooter:
     'Будинки й вулиці © OpenStreetMap, черги за даними Yasno. Карта показує графік, а не фактичний стан мережі.',
   mapBack: '← Розклад',
+  mapAddrSearch: 'Вулиця і будинок, напр. Хрещатик 22',
+  mapAddrHint: 'Почніть вводити назву вулиці',
+  mapNoStreets: 'Вулицю не знайдено',
+  mapNoHouses: 'Будинків на цій вулиці не знайдено',
+  mapDirError: 'Довідник ДТЕК тимчасово недоступний, спробуйте пізніше',
+  mapGroup: (q) => `група ${q}`,
+  mapOutUntil: (t) => `немає світла до ${t}`,
+  mapNextOutage: (a, b) => `далі: з ${a} до ${b}`,
+  mapIntervals: 'графік: інтервали',
+  mapTimeline: 'Таймлайн доби',
+  mapHousesCount: (n) => `${n} будинки`,
   allQueuesTitle: 'Усі черги, сьогодні',
   tomorrowNoneHead:
     'Офіційного графіка ще немає. Yasno зазвичай публікує його напередодні між 19:30 і 22:00, і я одразу надішлю.',
@@ -290,6 +313,17 @@ export const ru: Dict = {
   mapFooter:
     'Дома и улицы © OpenStreetMap, очереди по данным Yasno. Карта показывает график, а не фактическое состояние сети.',
   mapBack: '← Расписание',
+  mapAddrSearch: 'Улица и дом, напр. Крещатик 22',
+  mapAddrHint: 'Начните вводить название улицы',
+  mapNoStreets: 'Улица не найдена',
+  mapNoHouses: 'Дома на этой улице не найдены',
+  mapDirError: 'Справочник ДТЭК временно недоступен, попробуйте позже',
+  mapGroup: (q) => `группа ${q}`,
+  mapOutUntil: (t) => `нет света до ${t}`,
+  mapNextOutage: (a, b) => `далее: с ${a} до ${b}`,
+  mapIntervals: 'график: интервалы',
+  mapTimeline: 'Таймлайн суток',
+  mapHousesCount: (n) => `${n} дома`,
   allQueuesTitle: 'Все очереди, сегодня',
   tomorrowNoneHead:
     'Официального графика ещё нет. Yasno обычно публикует его накануне между 19:30 и 22:00, и я сразу пришлю.',

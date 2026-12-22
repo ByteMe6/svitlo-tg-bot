@@ -91,3 +91,52 @@ describe('normalizePosterParams (kyiv)', () => {
     expect(p.queues).toEqual(['5.2']);
   });
 });
+
+// Задача 4.7: мапа «за адресами» — мережа не тикається (валідація/gating).
+describe('/api/map/streets і /api/map/houses (kyiv)', () => {
+  it('у ЗОЕ-режимі /map/streets → 404', async () => {
+    const r = await fetch(`${zoeBase}/api/map/streets?q=Хрещатик`, {
+      headers: { authorization: authHeader() },
+    });
+    expect(r.status).toBe(404);
+  });
+
+  it('у ЗОЕ-режимі /map/houses → 404', async () => {
+    const r = await fetch(`${zoeBase}/api/map/houses?streetId=1`, {
+      headers: { authorization: authHeader() },
+    });
+    expect(r.status).toBe(404);
+  });
+
+  it('без q → 400', async () => {
+    const r = await fetch(`${kyivBase}/api/map/streets`, {
+      headers: { authorization: authHeader() },
+    });
+    expect(r.status).toBe(400);
+    const body = (await r.json()) as { error: { code: string } };
+    expect(body.error.code).toBe('bad_request');
+  });
+
+  it('q коротший за 2 символи → 200 і порожньо, без запиту в ДТЕК', async () => {
+    const r = await fetch(`${kyivBase}/api/map/streets?q=Х`, {
+      headers: { authorization: authHeader() },
+    });
+    expect(r.status).toBe(200);
+    const body = (await r.json()) as { streets: unknown[] };
+    expect(body.streets).toEqual([]);
+  });
+
+  it('без streetId → 400', async () => {
+    const r = await fetch(`${kyivBase}/api/map/houses`, {
+      headers: { authorization: authHeader() },
+    });
+    expect(r.status).toBe(400);
+  });
+
+  it('невалідний streetId → 400', async () => {
+    const r = await fetch(`${kyivBase}/api/map/houses?streetId=abc`, {
+      headers: { authorization: authHeader() },
+    });
+    expect(r.status).toBe(400);
+  });
+});
