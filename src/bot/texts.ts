@@ -1152,7 +1152,6 @@ export const MORE_DEVELOPER_TEXT = `👨‍💻 <b>Розробник — @Samed
 💬 Telegram: <a href="https://t.me/Samedy_y">@Samedy_y</a>
 🌐 Сайт: <a href="https://samedy.xyz/">samedy.xyz</a>
 💻 GitHub: <a href="https://github.com/ByteMe6">github.com/ByteMe6</a>
-📦 Репозиторій: <a href="https://github.com/ByteMe6/svitlo-tg-bot">github.com/ByteMe6/svitlo-tg-bot</a>
 
 <b>Про проєкт</b>
 «Світло» — Telegram-бот, що стежить за графіками відключень ГПВ: нагадує
