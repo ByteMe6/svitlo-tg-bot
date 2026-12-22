@@ -14,6 +14,7 @@ import { createApiRouter, type AuthedRequest } from './api/routes.js';
 import { getQrSvg, normalizePosterParams, qrDeepLink, renderPosterPage } from './poster.js';
 import { BOT_USERNAME_DEFAULT } from './config.js';
 import { recordAnalytics } from './storage/analytics.js';
+import type { KyivDirectory } from './sources/kyiv-directory.js';
 
 export type ServerDeps = {
   /** BOT_TOKEN — для перевірки підпису initData (ТЗ §13). */
@@ -31,6 +32,8 @@ export type ServerDeps = {
   siteUrl?: string;
   /** Етап 14: київський режим — Yasno-черги, постер без чекбоксів ЗОЕ. */
   kyivMode?: boolean;
+  /** Задача №3.3: спільний кешований довідник ДТЕК (бот + API). */
+  kyivDirectory?: KyivDirectory;
 };
 
 /** ТЗ §13: 60 запитів/хвилину на користувача. */
@@ -159,6 +162,7 @@ export function startServer(port: number, pool: Pool, deps: ServerDeps): Server 
       supportUrl: deps.supportUrl,
       mapStyleUrl: deps.mapStyleUrl,
       kyivMode: deps.kyivMode === true,
+      ...(deps.kyivDirectory ? { kyivDirectory: deps.kyivDirectory } : {}),
     }),
   );
 

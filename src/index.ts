@@ -14,6 +14,7 @@ import {
 import { RepairsCache } from './sources/zoe-repairs.js';
 import { Watcher } from './notify/engine.js';
 import { KyivChannelPublisher } from './notify/channel.js';
+import { KyivDirectory } from './sources/kyiv-directory.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -63,6 +64,12 @@ async function main(): Promise<void> {
   });
   const repairsCache = kyivMode ? undefined : new RepairsCache(config.HTTP_TIMEOUT * 1000);
 
+  // Задача №3.3: один кешований довідник ДТЕК на процес — ним користуються
+  // і HTTP-API (мапа/пошук адрес), і inline-режим бота.
+  const kyivDirectory = kyivMode
+    ? new KyivDirectory({ timeoutMs: config.HTTP_TIMEOUT * 1000 })
+    : undefined;
+
   // HTTP: /healthz + /api/* + статика webapp (ТЗ §13, етап 8).
   const server = startServer(config.PORT, pool, {
     botToken: config.BOT_TOKEN,
@@ -75,9 +82,15 @@ async function main(): Promise<void> {
     siteUrl: config.WEBAPP_BASE_URL,
     // Етап 14: Yasno-режим — API приймає ключі груп, постер без ЗОЕ-чекбоксів.
     kyivMode,
+    kyivDirectory,
   });
 
-  const bot = createBot(config, { pool, schedules, repairs: repairsCache });
+  const bot = createBot(config, {
+    pool,
+    schedules,
+    repairs: repairsCache,
+    kyivDirectory,
+  });
   const watcher = new Watcher({
     pool,
     bot,

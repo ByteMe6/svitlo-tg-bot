@@ -524,6 +524,25 @@ export function inlineBuildingDesc(
     : `${head} ·сегодня: отключений нет`;
 }
 
+// --- Задача №3.3 (inline под Киев): группы Yasno и адреса ---------------------
+export const KYIV_INLINE_OPEN = 'Открыть бота';
+
+export function kyivInlineGroupTitle(group: string): string {
+  return `Группа ${group}`;
+}
+
+export function kyivInlineScheduleDesc(ranges: TimeRange[]): string {
+  return ranges.length > 0
+    ? `сегодня: ${fmtRanges(ranges)}`
+    : 'сегодня: отключений нет';
+}
+
+export function kyivInlineAddressTitle(street: string, house: string, group: string): string {
+  return `${street}, ${house} · группа ${group}`;
+}
+
+export const KYIV_INLINE_NO_GROUP = 'адрес не найден в справочнике ДТЭК';
+
 // --- §6.8 «У чат будинку» -----------------------------------------------------------------------------------------
 export const HOME_CHAT_PICK = '🏠 Выберите чат дома:';
 
@@ -533,13 +552,37 @@ export function homeChatAdd(botUsername: string): string {
 }
 
 // --- §9.11.1 статистика --------------------------------------------------------------------------------------------
-export function statsText(queues: QueueId[], hours7: number, hours30: number): string {
-  return `📊 Статистика отключений для ваших очередей:
+export type ActualStatLine = {
+  queue: string;
+  actualMinutes: number;
+  scheduledMinutes: number;
+};
+
+function fmtMins(mins: number): string {
+  const h = Math.floor(Math.max(0, mins) / 60);
+  const m = Math.max(0, mins) % 60;
+  if (h > 0 && m > 0) return `${h} ч ${m} мин`;
+  if (h > 0) return `${h} ч`;
+  return `${m} мин`;
+}
+
+export function statsText(
+  queues: QueueId[],
+  hours7: number,
+  hours30: number,
+  actual: ActualStatLine[] = [],
+): string {
+  const base = `📊 Статистика отключений для ваших очередей:
 Очереди: ${queues.join(', ')}
 
 За последние 7 дней: ~${hours7.toFixed(1)} ч отключений
 За последние 30 дней: ~${hours30.toFixed(1)} ч отключений
 Среднее в день: ~${(hours30 / 30).toFixed(1)} ч`;
+  if (actual.length === 0) return base;
+  const lines = actual.map(
+    (a) => `${a.queue}: ${fmtMins(a.actualMinutes)} (по графику ${fmtMins(a.scheduledMinutes)})`,
+  );
+  return `${base}\n\nФактически сегодня (по отчётам соседей):\n${lines.join('\n')}`;
 }
 
 // --- §9.11.4 /share (поділитися) ------------------------------------------------------------------------------------

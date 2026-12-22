@@ -30,7 +30,8 @@ export function parseKyivInlineQuery(query: string): KyivInlineQuery {
   }
 
   // Адреса: «Хрещатик 22», «вул. Хрещатик, 22а», «Хрещатик».
-  const m = /^(.*?)[\s,]+(\d[\w/.-]*)$/.exec(q);
+  // Номер може містити кириличну літеру («22а») — беремо будь-які не-розділювачі.
+  const m = /^(.*?)[\s,]+(\d[^\s,;]*)$/.exec(q);
   const street = (m?.[1] ?? q).trim();
   const house = (m?.[2] ?? '').trim();
   if (!street || street.length < 2) return null;

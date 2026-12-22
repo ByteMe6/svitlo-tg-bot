@@ -916,3 +916,26 @@ https://t.me/checkEnergy_Kyiv (бот — адмін з усіма правам�
 3. map (4.7): src/webapp + /api/map kyiv-гілка.
 
 Інтеграцію (handlers.ts, wiring, тексти звітів) робить головна інстанція.
+
+
+## Задача №3.3 (22.12.2026, ніч) — inline-режим під Київ + фактична статистика
+
+- **Inline під Київ** (`src/bot/handlers.ts`): у kyiv-режимі `inline_query`
+  обробляється окремою гілкою — групи «N.M» (`kyivInlineGroupTitle` +
+  розклад на сьогодні) або адреса («Хрещатик 22», лише вулиця):
+  `parseKyivInlineQuery` → `kyivDirectory.streets` → `houses` →
+  `pickBestHouse` → `group` (≤3 мережевих запити на холодний запит),
+  стаття з кнопкою «Відкрити бота» (`?start=…`); `cache_time` 60 с.
+  Виправлено regex номера будинку: кирилична літера («22а») раніше не
+  розпізнавалась як номер.
+- **Спільний `KyivDirectory`** на процес: створюється в `index.ts` і
+  передається в `startServer` (`ServerDeps.kyivDirectory`) та `createBot`
+  (`BotDeps.kyivDirectory`); `routes.ts` використовує його якщо передано.
+- **`/queues` у kyiv-режимі** → підказка `KYIV_QUEUES_HINT` (черги не
+  обираються вручну).
+- **Фактична статистика**: екран «📊 Статистика» тепер додає рядки
+  «Фактично сьогодні (за звітами сусідів)» на основі
+  `loadReportsForStats` + `estimateActualOutageMinutes` (тільки якщо є
+  звіти); `statsText` отримав необов'язковий параметр `actual`.
+- Тести: новий `test/kyiv-inline.test.ts` (парсери, будинок, тексти,
+  фактична статистика UK/RU); 299 green, tsc/build чисті.

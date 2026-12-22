@@ -15,6 +15,8 @@ import { renderKyivDayImage } from '../notify/channel-image.js';
 import type { Pool } from 'pg';
 import type { Config } from '../config.js';
 import type { QueueId, DaySchedule } from '../model/types.js';
+import { KyivDirectory } from '../sources/kyiv-directory.js';
+import { parseKyivInlineQuery, pickBestHouse } from './kyiv-inline.js';
 import {
   fetchKyivGroup,
   fetchKyivHouses,
@@ -70,8 +72,8 @@ import {
   type DeviationRow,
 } from '../storage/deviations.js';
 // Рішення №4.6: сусідські звіти «А у вас?».
-import { askNeighborsIfConfirmed } from '../notify/reports.js';
-import { insertReport } from '../storage/reports.js';
+import { askNeighborsIfConfirmed, estimateActualOutageMinutes } from '../notify/reports.js';
+import { insertReport, loadReportsForStats } from '../storage/reports.js';
 // Рішення №5.1: довідка зі вкладками.
 import {
   helpScreen,
@@ -129,6 +131,8 @@ export type BotDeps = {
   config: Config;
   schedules: ScheduleService;
   repairs?: import('../sources/zoe-repairs.js').RepairsCache;
+  /** Задача №3.3: спільний кешований довідник ДТЕК (inline). */
+  kyivDirectory?: KyivDirectory;
 };
 
 /** FSM-стан користувача (users.state_json). */
@@ -168,6 +172,10 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
   const { pool, config, schedules, repairs } = deps;
   /** Етап 14: київський режим — адреси через API Yasno/ДТЕК, без сітки черг. */
   const kyivMode = config.ADDRESS_MODE === 'kyiv';
+  // Задача №3.3: довідник ДТЕК для inline (спільний з API; фолбек — свій).
+  const kyivDirectory =
+    deps.kyivDirectory ??
+    (kyivMode ? new KyivDirectory({ timeoutMs: KYIV_TIMEOUT_MS }) : null);
 
   // Кеш індексу адрес (17к рядків — тримаємо 5 хв).
   let indexCache: { index: ReturnType<typeof buildAddressIndex>; at: number } | null = null;
@@ -944,6 +952,11 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
   bot.command('queues', async (ctx) => {
     if (!chatAllowed(ctx) || !ctx.from || !ctx.chat) return;
     const t = getT(await langOf(ctx));
+    // Етап 14/15: у Києві черги не обираються — група визначається за адресою.
+    if (kyivMode) {
+      await reply(ctx, t.KYIV_QUEUES_HINT);
+      return;
+    }
     if (isPrivate(ctx)) {
       // §9.17 стосується чатів; у приваті — та сама підказка.
       await reply(ctx, t.QUEUES_NOT_ADMIN);
@@ -2059,6 +2072,19 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
           loadHistoryDays(pool, addDays(today, -7), addDays(today, -1)),
           loadHistoryDays(pool, addDays(today, -30), addDays(today, -1)),
         ]);
+        // Рішення №4.6: фактичні відключення за сьогодні зі звітів «А у вас?»
+        // (пари outage → power_on; незакритий outage рахуємо до кінця доби).
+        const day = await schedules.today().catch(() => null);
+        const start = new Date(`${today}T00:00:00`);
+        const startIso = start.toISOString();
+        const endIso = new Date(start.getTime() + 24 * 60 * 60_000).toISOString();
+        const actual: { queue: string; actualMinutes: number; scheduledMinutes: number }[] = [];
+        for (const q of queues) {
+          const rows = await loadReportsForStats(pool, q, startIso, endIso).catch(() => []);
+          if (rows.length === 0) continue;
+          const est = estimateActualOutageMinutes(rows, day?.ranges[q] ?? [], startIso);
+          actual.push({ queue: q, ...est });
+        }
         await answer();
         await reply(
           ctx,
@@ -2066,6 +2092,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
             queues,
             outageHoursForQueues(days7, queues),
             outageHoursForQueues(days30, queues),
+            actual,
           ),
         );
         return;
@@ -2196,6 +2223,60 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const t = getT(await langOf(ctx));
     const day = await schedules.today().catch(() => null);
     const results: InlineArticle[] = [];
+
+    // Задача №3.3: київський inline — групи Yasno або адреса через довідник
+    // ДТЕК (бюджет ≤3 мережевих запитів на холодний запит: вулиці → будинки → група).
+    if (kyivMode) {
+      try {
+        const parsed = parseKyivInlineQuery(query);
+        if (parsed?.kind === 'groups') {
+          for (const g of parsed.groups.slice(0, 10)) {
+            const desc = t.kyivInlineScheduleDesc(day?.ranges[g] ?? []);
+            const title = t.kyivInlineGroupTitle(g);
+            results.push(
+              InlineQueryResultBuilder.article(`g-${g}`, title, {
+                description: desc,
+                reply_markup: new InlineKeyboard().url(
+                  t.KYIV_INLINE_OPEN,
+                  `https://t.me/${config.BOT_USERNAME}?start=${encodeURIComponent(g)}`,
+                ),
+              }).text(`${title}\n${desc}`),
+            );
+          }
+        } else if (parsed && kyivDirectory) {
+          const streets = await kyivDirectory.streets(parsed.street).catch(() => []);
+          if (streets.length > 0) {
+            const wantedStreet = parsed.street.trim().toLowerCase();
+            const st =
+              streets.find((x) => x.value.trim().toLowerCase() === wantedStreet) ?? streets[0]!;
+            const houseQuery = parsed.kind === 'address' ? parsed.house : '';
+            const houses = await kyivDirectory.houses(st.id, houseQuery).catch(() => []);
+            const best = pickBestHouse(houses, houseQuery);
+            if (best) {
+              const ref = await kyivDirectory.group(st.id, best.id).catch(() => null);
+              const gk = ref ? kyivGroupKey(ref) : '—';
+              const title = t.kyivInlineAddressTitle(st.value, best.value, gk);
+              const desc = ref
+                ? t.kyivInlineScheduleDesc(day?.ranges[gk] ?? [])
+                : t.KYIV_INLINE_NO_GROUP;
+              results.push(
+                InlineQueryResultBuilder.article('addr', title, {
+                  description: desc,
+                  reply_markup: new InlineKeyboard().url(
+                    t.KYIV_INLINE_OPEN,
+                    `https://t.me/${config.BOT_USERNAME}?start=${encodeURIComponent(`${st.value} ${best.value}`)}`,
+                  ),
+                }).text(`${title}\n${desc}`),
+              );
+            }
+          }
+        }
+      } catch (err) {
+        logger.warn({ err: String(err) }, 'київський inline: помилка пошуку');
+      }
+      await ctx.answerInlineQuery(results, { cache_time: 60 }).catch(() => undefined);
+      return;
+    }
 
     // Запит-черга: `5.2` або кілька (`5.2-6.1`).
     const found = [...new Set(query.match(/\d\.\d/g) ?? [])];

@@ -539,6 +539,25 @@ export function inlineBuildingDesc(
     : `${head} ·сьогодні: відключень немає`;
 }
 
+// --- Задача №3.3 (inline під Київ): групи Yasno та адреси ---------------------
+export const KYIV_INLINE_OPEN = 'Відкрити бота';
+
+export function kyivInlineGroupTitle(group: string): string {
+  return `Група ${group}`;
+}
+
+export function kyivInlineScheduleDesc(ranges: TimeRange[]): string {
+  return ranges.length > 0
+    ? `сьогодні: ${fmtRanges(ranges)}`
+    : 'сьогодні: відключень немає';
+}
+
+export function kyivInlineAddressTitle(street: string, house: string, group: string): string {
+  return `${street}, ${house} · група ${group}`;
+}
+
+export const KYIV_INLINE_NO_GROUP = 'адресу не знайдено у довіднику ДТЕК';
+
 // --- §6.8 «У чат будинку» -----------------------------------------------------------------------------------------
 export const HOME_CHAT_PICK = '🏠 Оберіть чат будинку:';
 
@@ -550,14 +569,40 @@ export function homeChatAdd(botUsername: string): string {
 }
 
 // --- §9.11.1 статистика --------------------------------------------------------------------------------------------
-/** §9.11.1: екран статистики; години з одним знаком після коми (ТЗ). */
-export function statsText(queues: QueueId[], hours7: number, hours30: number): string {
-  return `📊 Статистика відключень для ваших черг:
+/** Рядок фактичної статистики зі звітів «А у вас?» (рішення №4.6). */
+export type ActualStatLine = {
+  queue: string;
+  actualMinutes: number;
+  scheduledMinutes: number;
+};
+
+function fmtMins(mins: number): string {
+  const h = Math.floor(Math.max(0, mins) / 60);
+  const m = Math.max(0, mins) % 60;
+  if (h > 0 && m > 0) return `${h} год ${m} хв`;
+  if (h > 0) return `${h} год`;
+  return `${m} хв`;
+}
+
+/** §9.11.1: екран статистики; години з одним знаком після коми (ТЗ).
+ *  actual — фактичні відключення за сьогодні зі звітів сусідів (якщо є). */
+export function statsText(
+  queues: QueueId[],
+  hours7: number,
+  hours30: number,
+  actual: ActualStatLine[] = [],
+): string {
+  const base = `📊 Статистика відключень для ваших черг:
 Черги: ${queues.join(', ')}
 
 За останні 7 днів: ~${hours7.toFixed(1)} год відключень
 За останні 30 днів: ~${hours30.toFixed(1)} год відключень
 Середнє на день: ~${(hours30 / 30).toFixed(1)} год`;
+  if (actual.length === 0) return base;
+  const lines = actual.map(
+    (a) => `${a.queue}: ${fmtMins(a.actualMinutes)} (за графіком ${fmtMins(a.scheduledMinutes)})`,
+  );
+  return `${base}\n\nФактично сьогодні (за звітами сусідів):\n${lines.join('\n')}`;
 }
 
 // --- §9.11.4 /share (поділитися) ------------------------------------------------------------------------------------

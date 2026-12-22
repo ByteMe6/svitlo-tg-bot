@@ -43,6 +43,8 @@ export type ApiDeps = {
   mapStyleUrl?: string;
   /** Етап 14: київський режим — адреси/черги через API Yasno/ДТЕК. */
   kyivMode?: boolean;
+  /** Задача №3.3: спільний кешований довідник ДТЕК (з index.ts). */
+  kyivDirectory?: KyivDirectory;
 };
 
 /** Ліміт збережених адрес (ТЗ §8.3: не більше 10). */
@@ -157,7 +159,9 @@ export function createApiRouter(deps: ApiDeps): Router {
   const kyivMode = deps.kyivMode === true;
   // Задача 4.7: один кешований довідник ДТЕК на процес (TTL 5 хв) — ним
   // користуються і пошук адрес, і нові «мапні» ендпоінти за адресами.
-  const kyivDir = kyivMode ? new KyivDirectory({ timeoutMs: KYIV_TIMEOUT_MS }) : null;
+  const kyivDir = kyivMode
+    ? deps.kyivDirectory ?? new KyivDirectory({ timeoutMs: KYIV_TIMEOUT_MS })
+    : null;
   const getIndex = createIndexCache(pool);
   const router = Router();
 
