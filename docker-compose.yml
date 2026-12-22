@@ -35,6 +35,28 @@ services:
     # cpus: "0.50"
     # mem_limit: 512m
 
+  # Публічний сайт «Світло Київ» (рішення замовника): окремий контейнер без
+  # акаунтів — графік усіх 60 груп діаграмою, пошук за адресою. Читає ту саму БД.
+  site:
+    build:
+      context: .
+      dockerfile: Dockerfile.site
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://svitlo:svitlo@db:5432/svitlo
+      TZ: Europe/Kyiv
+      SITE_PORT: 3001
+      BOT_USERNAME: ${BOT_USERNAME:-CheckEnergyKyivBot}
+      CHANNEL_URL: ${CHANNEL_URL:-https://t.me/checkEnergy_Kyiv}
+      HTTP_TIMEOUT: ${HTTP_TIMEOUT:-30}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # Тільки локально; публічний доступ — через тунель (site.samedy.xyz) або проксі.
+      - "127.0.0.1:3001:3001"
+
   # Cloudflare Tunnel: svitlo.samedy.xyz → http://127.0.0.1:3000 без прокидання
   # портів на роутері (80/443 там зайняті іншою машиною; IP хоста — динамічний).
   # network_mode: host — тунель лише виходить у мережу, портів не слухає.

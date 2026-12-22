@@ -939,3 +939,22 @@ https://t.me/checkEnergy_Kyiv (бот — адмін з усіма правам�
   звіти); `statsText` отримав необов'язковий параметр `actual`.
 - Тести: новий `test/kyiv-inline.test.ts` (парсери, будинок, тексти,
   фактична статистика UK/RU); 299 green, tsc/build чисті.
+
+
+## Публічний сайт «Світло Київ» (22.12.2026)
+
+- **Окремий контейнер `site`** (`Dockerfile.site` → `dist/site/main.js`,
+  `src/site/main.ts` + `src/site/pages.ts`), порт `127.0.0.1:3001`,
+  піднімається разом із `docker compose up -d` (залежить від `db`).
+  Без акаунтів і Telegram-авторизації; читає ту саму БД (`schedules`
+  з фільтром `kyiv_yasno`) і кешований `KyivDirectory`.
+- **Сторінки:** `/` — графік усіх 60 груп на сьогодні/завтра діаграмою
+  (шкала 00–24, червоні сегменти, скасовані — сірі, статус «зараз»,
+  лічильники 🔴/🟢, посилання на бота для групи); `/map` — пошук
+  вулиці → будинки з групою, графіком і статусом «зараз»;
+  `/api/streets`, `/api/houses`, `/healthz`.
+- **Публікація:** Cloudflare Tunnel — новий hostname
+  `site.samedy.xyz` → `http://127.0.0.1:3001` (`cloudflared/config.yml`,
+  `cloudflared tunnel route dns svitlo-webapp site.samedy.xyz`);
+  контейнер `tunnel` перезапущено, `https://site.samedy.xyz/healthz` ok.
+- Тести: `test/site-pages.test.ts`; 305 green, tsc/build чисті.
