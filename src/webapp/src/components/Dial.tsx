@@ -93,17 +93,26 @@ export default function Dial({ ranges, cancelledRanges = [], nowMin, d, animateK
       })),
     [ranges],
   );
-  // Точки скасованих інтервалів — дрібні, всередині кільця (не торкаються
-  // смуги графіка): радіус на 10 менший за внутрішній край кільця.
-  const DOTS_R = R - STROKE / 2 - 10;
-  const cancelledArcs = useMemo(
-    () =>
-      cancelledRanges.map((r, i) => ({
-        key: i,
-        path: arcPath(DOTS_R, degOf(hhmmToMin(r.start)), degOf(hhmmToMin(r.end))),
-      })),
-    [cancelledRanges],
-  );
+  // Точки скасованих інтервалів — рівномірно по дузі в центрі кільця
+  // (радіус R, дрібні r=3): не торкаються країв кільця й тексту в центрі.
+  const cancelledDots = useMemo(() => {
+    const dots: { key: string; x: number; y: number }[] = [];
+    const STEP = 16; // відстань між центрами крапок, px
+    cancelledRanges.forEach((r, i) => {
+      const a0 = degOf(hhmmToMin(r.start));
+      const a1 = degOf(hhmmToMin(r.end));
+      const span = a1 - a0;
+      if (span <= 0) return;
+      const arcLen = (span / 360) * 2 * Math.PI * R;
+      const n = Math.max(1, Math.round(arcLen / STEP));
+      for (let k = 0; k < n; k++) {
+        const a = a0 + (span * (k + 0.5)) / n;
+        const [x, y] = polar(R, a);
+        dots.push({ key: `${i}-${k}`, x, y });
+      }
+    });
+    return dots;
+  }, [cancelledRanges]);
 
   // Центр: три рядки тексту.
   let line2 = '';
@@ -145,17 +154,9 @@ export default function Dial({ ranges, cancelledRanges = [], nowMin, d, animateK
         {outageArcs.map((a) => (
           <path key={a.key} d={a.path} fill="none" stroke="var(--outage)" strokeWidth={STROKE} />
         ))}
-        {/* Скасовані інтервали — пунктирна бірюзова дуга */}
-        {cancelledArcs.map((a) => (
-          <path
-            key={`c${a.key}`}
-            d={a.path}
-            fill="none"
-            stroke="#2dd4bf"
-            strokeWidth={4.5}
-            strokeDasharray="0.01 15"
-            strokeLinecap="round"
-          />
+        {/* Скасовані інтервали — рівні бірюзові крапки по колу */}
+        {cancelledDots.map((p) => (
+          <circle key={p.key} cx={p.x} cy={p.y} r={3} fill="#2dd4bf" />
         ))}
         {/* Годинні насічки (короткі, приглушені) */}
         {minorTicks.map((h) => {

@@ -23,6 +23,8 @@ export type Settings = {
   changeButtons: boolean;
   scheduleView: 1 | 2 | 3;
   notifyScheduleChanges: boolean;
+  /** Рішення замовника: надсилати картинку-графік разом із текстом. */
+  scheduleImage: boolean;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -43,6 +45,7 @@ export const DEFAULT_SETTINGS: Settings = {
   changeButtons: false,
   scheduleView: 1,
   notifyScheduleChanges: true,
+  scheduleImage: true,
 };
 
 /** Значення з JSON зливаються поверх дефолтів (невідомі ключі ігноруються). */

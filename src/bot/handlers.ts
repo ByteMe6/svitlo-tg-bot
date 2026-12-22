@@ -118,6 +118,8 @@ import {
   remindersKb,
   savedLabelKb,
   settingsKb,
+  settingsSectionOf,
+  type SettingsKbSection,
   supportKb,
   viewKb,
 } from './keyboards.js';
@@ -139,7 +141,7 @@ type BotState =
   /** §5.1: deep-link payload, що чекає на вибір мови (§9.0). */
   | { mode: 'lang'; payload: string }
   /** Етап 14 (kyiv): вибір вулиці з кількох збігів ДТЕК. */
-  | { mode: 'kyivStreetPick'; streets: KyivAddressItem[] }
+  | { mode: 'kyivStreetPick'; streets: KyivAddressItem[]; pendingHouse?: string }
   /** Етап 14 (kyiv): очікуємо номер будинку на обраній вулиці. */
   | { mode: 'kyivHouse'; streetId: number; street: string }
   /** Етап 14 (kyiv): вибір будинку з кількох збігів ДТЕК. */
@@ -342,8 +344,13 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
   }
 
   /** Пошук вулиць у довіднику ДТЕК за вільним текстом (§8, київський режим). */
-  async function kyivStreetSearch(ctx: Context, query: string): Promise<void> {
+  async function kyivStreetSearch(ctx: Context, rawQuery: string): Promise<void> {
     const t = getT(await langOf(ctx));
+    // ДТЕК streets не приймає номер будинку в query (повертає []): відрізаємо
+    // «Хрещатик 22» → вулиця «Хрещатик», будинок «22» (як у /api/address/search).
+    const m = /^(.*?)[\s,]+(\d[\w/.-]*)$/.exec(rawQuery.trim());
+    const query = (m?.[1] ?? rawQuery).trim() || rawQuery.trim();
+    const house = (m?.[2] ?? '').trim();
     let streets: KyivAddressItem[];
     try {
       streets = await fetchKyivStreets(query, { timeoutMs: KYIV_TIMEOUT_MS });
@@ -359,11 +366,16 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     }
     if (streets.length === 1) {
       const s = streets[0]!;
-      await kyivAskHouse(ctx, s.id, s.value);
+      if (house) await kyivHouseQuery(ctx, s.id, s.value, house);
+      else await kyivAskHouse(ctx, s.id, s.value);
       return;
     }
     const shown = streets.slice(0, 10);
-    await setState(pool, ctx.from!.id, { mode: 'kyivStreetPick', streets: shown });
+    await setState(pool, ctx.from!.id, {
+      mode: 'kyivStreetPick',
+      streets: shown,
+      pendingHouse: house || undefined,
+    });
     const lines = [t.PICK_STREETS];
     if (streets.length > shown.length) lines.push(t.LIMIT_10);
     await reply(ctx, lines.join('\n\n'), { reply_markup: kyivStreetsKb(shown) });
@@ -1026,14 +1038,11 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
   }
 
   async function screenToday(ctx: Context): Promise<void> {
-    const t = getT(await langOf(ctx));
-    await reply(ctx, t.SIGNATURES.today);
+    // Рішення №6: без окремого повідомлення-«підпису» — графік одним повідомленням.
     await sendDayScreen(ctx, 'today');
   }
 
   async function screenTomorrow(ctx: Context): Promise<void> {
-    const t = getT(await langOf(ctx));
-    await reply(ctx, t.SIGNATURES.tomorrow);
     await sendDayScreen(ctx, 'tomorrow');
   }
 
@@ -1081,20 +1090,30 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       header: headerBase,
       lang,
     });
-    // Рішення №4.5: у Києві графік — і картинкою, і текстом.
-    if (kyivMode && dayForDate && ctx.chat) {
+    // Рішення №4.5/№6: у Києві картинка + текст одним повідомленням
+    // (caption під фото); налаштування «Рисунок графіка» може вимкнути картинку.
+    if (kyivMode && settings.scheduleImage && dayForDate && ctx.chat) {
       const ranges: Partial<Record<string, { start: string; end: string }[]>> = {};
       for (const q of queues) ranges[q] = dayForDate.ranges[q] ?? [];
       const png = renderKyivDayImage({
         title:
           (lang === 'ru' ? 'График отключений на ' : 'Графік відключень на ') +
-          (which === 'today' ? (lang === 'ru' ? 'сегодня' : 'сьогодні') : lang === 'ru' ? 'завтра' : 'завтра'),
+          (which === 'today' ? (lang === 'ru' ? 'сегодня' : 'сьогодні') : 'завтра'),
         subtitle: formatDateHuman(dayForDate.date, lang) + (updated ? ` · ${t.UPDATED_WORD} ${updated}` : ''),
         ranges,
         nowHhmm: which === 'today' ? hhmmKyiv() : undefined,
       });
+      const file = new InputFile(png, `schedule-${date}.png`);
+      // Ліміт caption у Telegram — 1024 символи; якщо текст довший, шлемо
+      // картинку без підпису й повний текст окремим повідомленням.
+      if (body.length <= 1024) {
+        await ctx.api
+          .sendPhoto(ctx.chat.id, file, { ...SILENT, caption: body })
+          .catch((e: unknown) => logger.warn({ err: String(e) }, 'картинка графіка: не надіслано'));
+        return;
+      }
       await ctx.api
-        .sendPhoto(ctx.chat.id, new InputFile(png, `schedule-${date}.png`), SILENT)
+        .sendPhoto(ctx.chat.id, file, SILENT)
         .catch((e: unknown) => logger.warn({ err: String(e) }, 'картинка графіка: не надіслано'));
     }
     await reply(ctx, body);
@@ -1202,7 +1221,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const settings = loadSettings(user?.settings);
     const t = getT(settings.lang ?? 'uk');
     await reply(ctx, t.settingsText(settings), {
-      reply_markup: settingsKb(settings, settings.lang ?? 'uk'),
+      reply_markup: settingsKb(settings, settings.lang ?? 'uk', 'main'),
     });
   }
 
@@ -1210,12 +1229,16 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
    * §6.2: будь-яка зміна опції редагує те саме повідомлення налаштувань
    * (текст + підписи кнопок), без нових повідомлень і без звуку.
    */
-  async function redrawSettings(ctx: Context, userId: number): Promise<void> {
+  async function redrawSettings(
+    ctx: Context,
+    userId: number,
+    section: SettingsKbSection = 'main',
+  ): Promise<void> {
     const user = await getUser(pool, userId);
     const settings = loadSettings(user?.settings);
     const t = getT(settings.lang ?? 'uk');
-    await safeEdit(ctx, t.settingsText(settings), {
-      reply_markup: settingsKb(settings, settings.lang ?? 'uk'),
+    await safeEdit(ctx, t.settingsText(settings, section), {
+      reply_markup: settingsKb(settings, settings.lang ?? 'uk', section),
     });
   }
 
@@ -1538,7 +1561,8 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       const s = state.streets[Number(data.slice('kyivs:'.length))];
       if (!s) return answer();
       await answer();
-      await kyivAskHouse(ctx, s.id, s.value);
+      if (state.pendingHouse) await kyivHouseQuery(ctx, s.id, s.value, state.pendingHouse);
+      else await kyivAskHouse(ctx, s.id, s.value);
       return;
     }
 
@@ -1612,6 +1636,15 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     // повідомлення; «Мої черги» — окреме нове повідомлення (§6.3).
     if (data.startsWith('set:')) {
       const item = data.slice(4);
+      // Рішення №6: налаштування модульні — розділи notify / schedule / other.
+      if (item.startsWith('sec:')) {
+        const sec = item.slice(4) as SettingsKbSection;
+        if (sec === 'notify' || sec === 'schedule' || sec === 'other') {
+          await answer();
+          await redrawSettings(ctx, userId, sec);
+          return;
+        }
+      }
       const user = await getUser(pool, userId);
       const settings = loadSettings(user?.settings);
       switch (item) {
@@ -1643,10 +1676,13 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
             reply_markup: viewKb(settings.scheduleView, settings.lang ?? 'uk'),
           });
           return;
+        case 'scheduleImage':
+          await patchSettings(pool, userId, { scheduleImage: !settings.scheduleImage });
+          break;
         case 'back':
-          // §6.4/§6.5: «⬅️ Назад» редагує повідомлення назад у §9.10.
+          // §6.4/§6.5: «⬅️ Назад» редагує повідомлення назад у головний екран.
           await answer();
-          await redrawSettings(ctx, userId);
+          await redrawSettings(ctx, userId, 'main');
           return;
         case 'morningBrief':
           await patchSettings(pool, userId, { morningBrief: !settings.morningBrief });
@@ -1705,7 +1741,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
           return next();
       }
       await answer();
-      await redrawSettings(ctx, userId);
+      await redrawSettings(ctx, userId, settingsSectionOf(item));
       return;
     }
 

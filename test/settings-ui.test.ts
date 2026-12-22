@@ -18,23 +18,13 @@ const pairs = (row: KbBtn[]): [string, string | undefined][] =>
 const withSettings = (patch: Partial<Settings>): Settings => ({ ...DEFAULT_SETTINGS, ...patch });
 
 describe('тексти налаштувань (ТЗ §9.10–9.10.3)', () => {
-  it('settingsText (§9.10) — побайтово з ТЗ для дефолтів', () => {
-    expect(T.settingsText(DEFAULT_SETTINGS)).toBe(`🔔 Налаштування сповіщень
-
-⏰ Нагадування перед відключенням: за 30 хв
-🌙 Тихий режим: вимкнено
-🔔 Звук про зміни графіка: усі зміни
-🧹 Прибирати з чату застарілі зміни графіка: увімкнено
-☀️ Ранковий графік: увімкнено
-📭 Повідомлення в дні без відключень: увімкнено
-💡 Світло повернеться: за 10 хв
-📊 Тижневий підсумок у неділю: увімкнено
-📌 Статус у закріпленому повідомленні: увімкнено
-👥 Питання «чи є у вас світло», коли сусіди повідомляють про відключення: увімкнено
-📤 Кнопки «Попередити сусідів» і «У чат будинку» під змінами графіка: вимкнено
-🎨 Вигляд графіка: лише години без світла
-
-Натисніть кнопки, щоб змінити.`);
+  it('settingsText — модульні розділи (рішення №6)', () => {
+    expect(T.settingsText(DEFAULT_SETTINGS)).toContain('Оберіть розділ');
+    expect(T.settingsText(DEFAULT_SETTINGS, 'notify')).toContain('⏰ Нагадування перед відключенням: за 30 хв');
+    expect(T.settingsText(DEFAULT_SETTINGS, 'schedule')).toContain('🖼 Рисунок графіка: увімкнено');
+    expect(T.settingsText(DEFAULT_SETTINGS, 'schedule')).toContain('🎨 Вигляд графіка: лише години без світла');
+    expect(T.settingsText(DEFAULT_SETTINGS, 'other')).toContain('🌐 Мова');
+    expect(T.settingsText(withSettings({ scheduleImage: false }), 'schedule')).toContain('🖼 Рисунок графіка: вимкнено');
   });
 
   it('fmtReminderOffsets — мультивибір за зростанням (§9.10/§9.10.1)', () => {
@@ -112,59 +102,47 @@ describe('тексти налаштувань (ТЗ §9.10–9.10.3)', () => {
 });
 
 describe('сітки налаштувань (ТЗ §6.2–6.6)', () => {
-  it('settingsKb (§6.2) — 10 рядів, ✅ за правилами, без «⬅️ Назад»', () => {
+  it('settingsKb — головний екран: розділи + мова, без «⬅️ Назад»', () => {
     const kb = settingsKb(DEFAULT_SETTINGS);
     const r = rows(kb);
-    expect(r).toHaveLength(10);
-    expect(pairs(r[0]!)).toEqual([['⚙️ Мої черги', 'set:queues']]);
+    expect(r).toHaveLength(2);
+    expect(pairs(r[0]!)).toEqual([
+      [T.SET_SEC_NOTIFY, 'set:sec:notify'],
+      [T.SET_SEC_SCHEDULE, 'set:sec:schedule'],
+    ]);
     expect(pairs(r[1]!)).toEqual([
-      ['⏰ Нагадування', 'set:reminders'],
-      ['🌙 Тихий режим', 'set:quiet'],
+      [T.SET_SEC_OTHER, 'set:sec:other'],
+      [T.LANG_BTN, 'more:lang'],
     ]);
-    expect(pairs(r[2]!)).toEqual([
-      ['☀️✅ Ранковий графік', 'set:morningBrief'],
-      ['📭✅ Спокійні дні', 'set:quietDays'],
-    ]);
-    expect(pairs(r[3]!)).toEqual([['💡 Світло повернеться: за 10 хв', 'set:return']]);
-    expect(pairs(r[4]!)).toEqual([
-      ['📊✅ Тижневий підсумок', 'set:weeklySummary'],
-      ['📌✅ Статус у закріпі', 'set:pinnedStatus'],
-    ]);
-    expect(pairs(r[5]!)).toEqual([
-      ['🔔 Звук: усі зміни', 'set:sound'],
-      ['🧹✅ Старі зміни', 'set:cleanupOldChanges'],
-    ]);
-    expect(pairs(r[6]!)).toEqual([['👥✅ Питання від сусідів', 'set:neighborQuestions']]);
-    expect(pairs(r[7]!)).toEqual([['📤 Кнопки «Попередити сусідів» —', 'set:changeButtons']]);
-    expect(pairs(r[8]!)).toEqual([['🎨 Вигляд графіка', 'set:view']]);
-    expect(pairs(r[9]!)).toEqual([['🌐 Мова / Язык', 'more:lang']]);
     expect(labels(kb)).not.toContain('⬅️ Назад');
   });
 
-  it('settingsKb — вимкнені опції отримують суфікс « —», значення без ✅', () => {
+  it('settingsKb — розділ notify: перемикачі та «⬅️ Назад»', () => {
     const s = withSettings({
       morningBrief: false,
       quietDays: false,
       weeklySummary: false,
       pinnedStatus: false,
-      cleanupOldChanges: false,
-      neighborQuestions: false,
-      changeButtons: true,
       soundMode: 'important',
       returnReminder: false,
     });
-    const r = rows(settingsKb(s));
-    expect(r[2]!.map((b) => b.text)).toEqual(['☀️ Ранковий графік —', '📭 Спокійні дні —']);
-    expect(r[3]![0]!.text).toBe('💡 Світло повернеться: вимкнено');
-    expect(r[4]!.map((b) => b.text)).toEqual(['📊 Тижневий підсумок —', '📌 Статус у закріпі —']);
-    expect(r[5]![0]!.text).toBe('🔔 Звук: лише важливе');
-    expect(r[5]![1]!.text).toBe('🧹 Старі зміни —');
-    expect(r[6]![0]!.text).toBe('👥 Питання від сусідів —');
-    expect(r[7]![0]!.text).toBe('📤✅ Кнопки «Попередити сусідів»');
-    // «Звук: вимкнено» — без ✅ (§6.2).
-    expect(rows(settingsKb(withSettings({ soundMode: 'off' })))[5]![0]!.text).toBe(
-      '🔔 Звук: вимкнено',
-    );
+    const r = rows(settingsKb(s, 'uk', 'notify'));
+    expect(r[0]).toEqual([
+      { text: '⏰ Нагадування', callback_data: 'set:reminders' },
+      { text: '🌙 Тихий режим', callback_data: 'set:quiet' },
+    ]);
+    expect(r[1]!.map((b) => b.text)).toEqual(['☀️ Ранковий графік —', '📭 Спокійні дні —']);
+    expect(r[2]![0]!.text).toBe('💡 Світло повернеться: вимкнено');
+    expect(r[3]!.map((b) => b.text)).toEqual(['📊 Тижневий підсумок —', '📌 Статус у закріпі —']);
+    expect(r[4]![0]!.text).toBe('🔔 Звук: лише важливе');
+    expect(r[5]).toEqual([{ text: '⬅️ Назад', callback_data: 'set:back' }]);
+  });
+
+  it('settingsKb — розділ schedule: рисунок графіка вмикається/вимикається', () => {
+    const r = rows(settingsKb(withSettings({ scheduleImage: false }), 'uk', 'schedule'));
+    expect(r[0]).toEqual([{ text: '🖼 Рисунок графіка —', callback_data: 'set:scheduleImage' }]);
+    expect(rows(settingsKb(DEFAULT_SETTINGS, 'uk', 'schedule'))[0]![0]!.text).toBe('🖼✅ Рисунок графіка');
+    expect(r[r.length - 1]).toEqual([{ text: '⬅️ Назад', callback_data: 'set:back' }]);
   });
 
   it('remindersKb (§6.4) — ⏰ мультивибір, 💡 вибір, offset 0, «⬅️ Назад»', () => {

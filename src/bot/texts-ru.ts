@@ -659,23 +659,51 @@ export function fmtOnOff(v: boolean): string {
 }
 
 /** §9.10: головний екран «🔔 Настройки» (одне повідомлення з сіткою §6.2). */
-export function settingsText(s: Settings): string {
-  return `🔔 Настройки уведомлений
+export const SET_SEC_NOTIFY = '🔔 Уведомления';
+export const SET_SEC_SCHEDULE = '🎨 График';
+export const SET_SEC_OTHER = '⚙️ Прочее';
+export const SET_SCHEDULE_IMAGE = 'Картинка графика';
+export type SettingsSection = 'main' | 'notify' | 'schedule' | 'other';
+export function settingsText(s: Settings, section: SettingsSection = 'main'): string {
+  if (section === 'notify') {
+    return `🔔 Уведомления
 
 ⏰ Напоминание перед отключением: ${fmtReminderOffsets(s.reminderOffsets)}
 🌙 Тихий режим: ${fmtQuiet(s)}
-🔔 Звук об изменениях графика: ${fmtSoundMode(s.soundMode)}
-🧹 Удалять из чата устаревшие изменения графика: ${fmtOnOff(s.cleanupOldChanges)}
 ☀️ Утренний график: ${fmtOnOff(s.morningBrief)}
 📭 Сообщения в дни без отключений: ${fmtOnOff(s.quietDays)}
 💡 Свет вернётся: ${fmtReturnReminder(s)}
 📊 Итоги недели в воскресенье: ${fmtOnOff(s.weeklySummary)}
 📌 Статус в закреплённом сообщении: ${fmtOnOff(s.pinnedStatus)}
-👥 Вопрос «есть ли у вас свет», когда соседи сообщают об отключениях: ${fmtOnOff(s.neighborQuestions)}
-📤 Кнопки «Предупредить соседей» и «В чат дома» под изменениями графика: ${fmtOnOff(s.changeButtons)}
-🎨 Вид графика: ${fmtScheduleView(s.scheduleView)}
+🔔 Звук об изменениях графика: ${fmtSoundMode(s.soundMode)}
 
 Нажмите кнопки, чтобы изменить.`;
+  }
+  if (section === 'schedule') {
+    return `🎨 График
+
+🖼 Картинка графика: ${fmtOnOff(s.scheduleImage)}
+🎨 Вид графика: ${fmtScheduleView(s.scheduleView)}
+👥 Вопрос «есть ли у вас свет», когда соседи сообщают об отключениях: ${fmtOnOff(s.neighborQuestions)}
+📤 Кнопки «Предупредить соседей» и «В чат дома» под изменениями графика: ${fmtOnOff(s.changeButtons)}
+🧹 Удалять из чата устаревшие изменения графика: ${fmtOnOff(s.cleanupOldChanges)}
+
+Нажмите кнопки, чтобы изменить.`;
+  }
+  if (section === 'other') {
+    return `⚙️ Прочее
+
+🌐 Язык: выберите кнопкой ниже.
+📍 Свои очереди и адреса — в меню бота («Мои адреса»).
+
+Нажмите кнопки, чтобы изменить.`;
+  }
+  return `🔔 Настройки
+
+Выберите раздел — внутри только нужные переключатели:
+🔔 Уведомления
+🎨 График
+⚙️ Прочее`;
 }
 
 /** §9.10.1: екран «⏰ Напоминания». */

@@ -207,32 +207,76 @@ function toggleLabel(emoji: string, name: string, on: boolean): string {
  * зміни редагують те саме повідомлення. «⬅️ Назад» немає (§6.2).
  * RU-підписи — ТЗ §12 («все изменения», «включено», «Вид графика» тощо).
  */
-export function settingsKb(s: Settings, lang: 'uk' | 'ru' = 'uk'): InlineKeyboard {
+export type SettingsKbSection = 'main' | 'notify' | 'schedule' | 'other';
+
+export function settingsKb(
+  s: Settings,
+  lang: 'uk' | 'ru' = 'uk',
+  section: SettingsKbSection = 'main',
+): InlineKeyboard {
   const t = getT(lang);
-  return new InlineKeyboard()
-    .text(t.SET_QUEUES, 'set:queues')
+  const kb = new InlineKeyboard();
+  if (section === 'notify') {
+    return kb
+      .text(t.SET_REMINDERS, 'set:reminders')
+      .text(t.SET_QUIET, 'set:quiet')
+      .row()
+      .text(toggleLabel('☀️', t.SET_MORNING, s.morningBrief), 'set:morningBrief')
+      .text(toggleLabel('📭', t.SET_QUIET_DAYS, s.quietDays), 'set:quietDays')
+      .row()
+      .text(`💡 ${t.SET_RETURN}: ${t.fmtReturnReminder(s)}`, 'set:return')
+      .row()
+      .text(toggleLabel('📊', t.SET_WEEKLY, s.weeklySummary), 'set:weeklySummary')
+      .text(toggleLabel('📌', t.SET_PINNED, s.pinnedStatus), 'set:pinnedStatus')
+      .row()
+      .text(`🔔 ${t.SET_SOUND}: ${t.fmtSoundMode(s.soundMode)}`, 'set:sound')
+      .row()
+      .text(t.BACK_BTN, 'set:back');
+  }
+  if (section === 'schedule') {
+    return kb
+      .text(toggleLabel('🖼', t.SET_SCHEDULE_IMAGE, s.scheduleImage), 'set:scheduleImage')
+      .row()
+      .text(t.SET_VIEW, 'set:view')
+      .row()
+      .text(toggleLabel('👥', t.SET_NEIGHBORS, s.neighborQuestions), 'set:neighborQuestions')
+      .row()
+      .text(toggleLabel('📤', t.SET_CHANGE_BTNS, s.changeButtons), 'set:changeButtons')
+      .row()
+      .text(toggleLabel('🧹', t.SET_CLEANUP, s.cleanupOldChanges), 'set:cleanupOldChanges')
+      .row()
+      .text(t.BACK_BTN, 'set:back');
+  }
+  if (section === 'other') {
+    return kb
+      .text(t.SET_QUEUES, 'set:queues')
+      .row()
+      .text(t.LANG_BTN, 'more:lang')
+      .row()
+      .text(t.BACK_BTN, 'set:back');
+  }
+  return kb
+    .text(t.SET_SEC_NOTIFY, 'set:sec:notify')
+    .text(t.SET_SEC_SCHEDULE, 'set:sec:schedule')
     .row()
-    .text(t.SET_REMINDERS, 'set:reminders')
-    .text(t.SET_QUIET, 'set:quiet')
-    .row()
-    .text(toggleLabel('☀️', t.SET_MORNING, s.morningBrief), 'set:morningBrief')
-    .text(toggleLabel('📭', t.SET_QUIET_DAYS, s.quietDays), 'set:quietDays')
-    .row()
-    .text(`💡 ${t.SET_RETURN}: ${t.fmtReturnReminder(s)}`, 'set:return')
-    .row()
-    .text(toggleLabel('📊', t.SET_WEEKLY, s.weeklySummary), 'set:weeklySummary')
-    .text(toggleLabel('📌', t.SET_PINNED, s.pinnedStatus), 'set:pinnedStatus')
-    .row()
-    .text(`🔔 ${t.SET_SOUND}: ${t.fmtSoundMode(s.soundMode)}`, 'set:sound')
-    .text(toggleLabel('🧹', t.SET_CLEANUP, s.cleanupOldChanges), 'set:cleanupOldChanges')
-    .row()
-    .text(toggleLabel('👥', t.SET_NEIGHBORS, s.neighborQuestions), 'set:neighborQuestions')
-    .row()
-    .text(toggleLabel('📤', t.SET_CHANGE_BTNS, s.changeButtons), 'set:changeButtons')
-    .row()
-    .text(t.SET_VIEW, 'set:view')
-    .row()
+    .text(t.SET_SEC_OTHER, 'set:sec:other')
     .text(t.LANG_BTN, 'more:lang');
+}
+
+/** Розділ налаштувань, у якому живе перемикач (для перемальовки). */
+export function settingsSectionOf(item: string): SettingsKbSection {
+  if (
+    ['reminders', 'quiet', 'morningBrief', 'quietDays', 'return', 'weeklySummary', 'pinnedStatus', 'sound'].includes(item)
+  ) {
+    return 'notify';
+  }
+  if (
+    ['scheduleImage', 'view', 'neighborQuestions', 'changeButtons', 'cleanupOldChanges'].includes(item)
+  ) {
+    return 'schedule';
+  }
+  if (item === 'queues') return 'other';
+  return 'main';
 }
 
 /**
