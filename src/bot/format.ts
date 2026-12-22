@@ -35,7 +35,8 @@ const MONTHS_GEN_RU = [
 
 /** 'YYYY-MM-DD' → «14 грудня» / «14 декабря» (ТЗ §4.2.6: дати без року). */
 export function formatDateHuman(isoDate: string, lang: 'uk' | 'ru' = 'uk'): string {
-  const [, m, d] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate) ?? [];
+  // exec повертає [повний збіг, рік, місяць, день] — пропускаємо перші два.
+  const [, , m, d] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate) ?? [];
   const months = lang === 'ru' ? MONTHS_GEN_RU : MONTHS_GEN;
   const month = months[Number(m) - 1] ?? '';
   return `${Number(d)} ${month}`;

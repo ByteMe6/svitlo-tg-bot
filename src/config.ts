@@ -45,7 +45,9 @@ const schema = z.object({
   WEBAPP_SECRET: z.string().default(''),
   // Каталог зі зібраним фронтендом мінізастосунка (етап 8); порожньо — /webapp вимкнено.
   WEBAPP_DIST: z.string().default('webapp-dist'),
-  CHANNEL_URL: z.string().default('https://t.me/checkenergy_zp'),
+  CHANNEL_URL: z.string().default('https://t.me/checkEnergy_Kyiv'),
+  // id каналу автопостингу (@checkEnergy_Kyiv); порожньо — автопостинг вимкнено.
+  CHANNEL_ID: z.string().default(''),
   SUPPORT_URL: z.string().default(''),
   // Куди слати копії зворотного звʼязку (id чату розробника); порожньо — лише лог.
   FEEDBACK_CHAT_ID: z.preprocess(

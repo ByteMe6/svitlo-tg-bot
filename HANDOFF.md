@@ -748,3 +748,73 @@ user-коді прибрані, рядки сконцентовано в кат�
 - Верифікація: tsc --noEmit, vitest 225/225, npm run build, webapp
   (tsc + vite build) — чисті.
 - Далі за планом: задача 2 — канал https://t.me/checkEnergy_Kyiv.
+
+## Задача №3.2: канал t.me/checkEnergy_Kyiv (22.12.2026)
+
+Виконано другу задачу рішення замовника №3 — автопостинг у канал
+https://t.me/checkEnergy_Kyiv (бот — адмін з усіма правами).
+Специфікація: ЗОЕ-етап 11 (ТЗ §10.15.1–10.15.7), адаптована під 60
+груп Yasno Києва. Термінологія — «групи» (не «черги»).
+
+- **`src/notify/channel-post.ts`** (новий, чисті функції + тести):
+  `sortKyivGroups` (числовий порядок «N.M»), `mergeTimeRanges`
+  (злиття перекриттів/стиків, '24:00'), `diffKyivSchedules` (по ключах
+  `start-end` після merge — хибних змін від злиття немає),
+  `formatChangeLogText` (однакові зміни групує: «1.1, 2.2: додано …»),
+  `pushChangeLog` (кап 8, нові зверху, порожній текст — пропускає),
+  `groupIdenticalSchedules` (однаковий розклад → один рядок
+  «1.1, 7.1: …»; без відключень → «🟢 Без відключень: …»),
+  `formatKyivDayPost` (заголовки ⚡/☀️, «✏️» на змінених групах, блок
+  «✏️ Що змінювалось», порожній день «✅ … відключень за графіком немає»,
+  closed-футер, ліміт `MAX_POST_CHARS=3900` → скорочення + фолбек
+  «повний графік у боті» з URL), `fmtHours`, `formatWeekRange`,
+  `computeWeeklyStats` + `formatWeeklySummary` (§10.15.6: середні год/
+  групу, max/min група, % до попереднього тижня, найважчий/найлегший
+  день, зміни за тиждень).
+- **`src/notify/channel.ts`** (новий, `KyivChannelPublisher`):
+  setInterval 60с + прапорець ticking (без паралельних тіків); тік:
+  `processDay` → `processTomorrow` → `processWeekly`.
+  - Денний живий пост: створення/редагування при зміні fingerprint;
+    пін (`channel:pinned`), 48h-правило — старий пост закривається
+    closed-текстом, стан чиститься, новий створюється наступним тіком.
+  - Вечірній пост на завтра — лише після 18:00 (`TOMORROW_POST_FROM`),
+    лише якщо графік на завтра є; опівночі вечірній пост «промоутиться»
+    у живий (edit + pin + запис `channel:day:{today}`, видалення
+    `channel:tomorrow`) — дублі не створюється.
+  - Тижневий підсумок — щонеділі після 20:00 (`WEEKLY_POST_FROM`),
+    тиждень пн–нд; якщо за тиждень немає збережених даних —
+    `{skipped:true}`, без поста «0 з 7».
+  - Стан у `app_state`: `channel:day:{date}`, `channel:tomorrow:{date}`
+    (DayPostState: msgId, fingerprint, ranges, updatedAtHhmm, changeLog,
+    createdAt), `channel:week:{from}`, `channel:pinned`,
+    `channel:chg:{date}` (лічильник змін для підсумку).
+  - Помилки: «message is not modified» (400) — ігнор, стан оновлюється;
+    «message to edit/chat not found» — чистити стан; права/доступ (403) —
+    лог `channel_no_rights` раз на годину.
+  - Кнопки під постами (plain text, без parse_mode): «🔔 Сповіщення для
+    свого будинку» → `https://t.me/{BOT_USERNAME}?start=channel`;
+    «🗺 Мапа відключень» → WEBAPP_BASE_URL+/webapp/ (якщо задано);
+    «📤 Поділитися» → t.me/share/url.
+- **Конфіг:** `CHANNEL_ID` (env + zod, default `''` = автопостинг
+  вимкнено), default `CHANNEL_URL` → `https://t.me/checkEnergy_Kyiv`;
+  `.env.example` оновлено. Wiring у `src/index.ts` — лише якщо
+  `kyivMode && config.CHANNEL_ID`; `channel?.stop()` у shutdown.
+- **shareScreen (kyiv-режим):** `stub:channel` замінено на URL-кнопку
+  `t.me/checkEnergy_Kyiv` з новим текстом `KYIV_CHANNEL_BTN`
+  («📢 Канал з графіком усіх груп» / RU) — додано в `texts.ts` і
+  `texts-ru.ts` одразу (паритет перевіряє `test/texts-parity.test.ts`).
+  У ЗОЕ-режимі заглушка лишилась.
+- **Побічний продакшн-баг:** `formatDateHuman` (`src/bot/format.ts`)
+  мав зсув деструктуризації `[, m, d]` за regex з 3 групами — місяць
+  і день плутались («12 » замість «14 грудня» у заголовках бота).
+  Виправлено на `[, , m, d]`; регресійний тест `test/format.test.ts`.
+- **Прод `.env` (поза git):** додано `CHANNEL_ID=-1006020560829`,
+  `CHANNEL_URL=https://t.me/checkEnergy_Kyiv`. id каналу перевірено
+  через getChat (бот має доступ).
+- Верифікація: tsc --noEmit, vitest 259/259, npm run build — чисті.
+- **Залишилось вручну (справа замовника):** title/description каналу
+  досі «Графік відключень світла Запоріжжя · ГПВ» — змінити в налашту
+  каналу в Telegram (username уже checkEnergy_Kyiv).
+- Далі за планом: задача 3 — inline-режим під Київ (ДТЕК-довідник:
+  адреси «вул. X, будинок Y» + група; поточний стан; кеші TTL 1–5 хв,
+  ≤2 запитів на query).

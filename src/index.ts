@@ -12,6 +12,7 @@ import {
 } from './scheduler/addresses-refresh.js';
 import { RepairsCache } from './sources/zoe-repairs.js';
 import { Watcher } from './notify/engine.js';
+import { KyivChannelPublisher } from './notify/channel.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -116,9 +117,25 @@ async function main(): Promise<void> {
   watcher.start();
   logger.info('watcher сповіщень запущено (ТЗ §10)');
 
+  // Задача 2: автопостинг у канал @checkEnergy_Kyiv — лише в kyiv-режимі
+  // і лише якщо CHANNEL_ID задано (інакше автопостинг вимкнено).
+  let channel: KyivChannelPublisher | null = null;
+  if (kyivMode && config.CHANNEL_ID) {
+    channel = new KyivChannelPublisher({
+      pool,
+      bot,
+      channelId: config.CHANNEL_ID,
+      botUsername: config.BOT_USERNAME,
+      channelUrl: config.CHANNEL_URL,
+      webappBaseUrl: config.WEBAPP_BASE_URL,
+    });
+    channel.start();
+  }
+
   const shutdown = async (signal: string): Promise<void> => {
     logger.info({ signal }, 'зупинка…');
     stopRefresh?.();
+    channel?.stop();
     await watcher.stop();
     await bot.stop();
     server.close();

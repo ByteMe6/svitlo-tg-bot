@@ -898,10 +898,14 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       .text(t.HOME_CHAT_BTN, 'home:pick')
       .row();
     posterRow(kb);
-    kb.row()
-      .text(t.CHANNEL_BTN, 'stub:channel')
-      .row()
-      .url(t.SUPPORT_BTN, config.SUPPORT_URL);
+    // Задача 2: у kyiv-режимі — реальне посилання на канал @checkEnergy_Kyiv
+    // (URL-кнопка); у ЗОЕ-режимі лишаємо заглушку.
+    if (kyivMode && config.CHANNEL_URL) {
+      kb.row().url(t.KYIV_CHANNEL_BTN, config.CHANNEL_URL);
+    } else {
+      kb.row().text(t.CHANNEL_BTN, 'stub:channel');
+    }
+    kb.row().url(t.SUPPORT_BTN, config.SUPPORT_URL);
     await reply(ctx, t.shareText(q), { reply_markup: kb });
   }
 

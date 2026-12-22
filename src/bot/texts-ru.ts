@@ -904,6 +904,7 @@ export const SEND_CHAT_BTN = '📨 Отправить график в чат';
 export const NEIGHBORS_BTN = '📤 Соседям';
 export const HOME_CHAT_BTN = '🏠 В чат дома';
 export const CHANNEL_BTN = '📢 Канал с графиком всех очередей';
+export const KYIV_CHANNEL_BTN = '📢 Канал с графиком всех групп';
 export const SUPPORT_BTN = '💛 Поддержать проект';
 
 // --- §9.2: слова екрана «перевірити зараз» --------------------------------------

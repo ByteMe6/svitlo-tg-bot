@@ -923,6 +923,8 @@ export const SEND_CHAT_BTN = '📨 Надіслати графік у чат';
 export const NEIGHBORS_BTN = '📤 Сусідам';
 export const HOME_CHAT_BTN = '🏠 У чат будинку';
 export const CHANNEL_BTN = '📢 Канал з графіком усіх черг';
+// Задача 2: київський режим — «групи» замість «черг» (рішення замовника).
+export const KYIV_CHANNEL_BTN = '📢 Канал з графіком усіх груп';
 export const SUPPORT_BTN = '💛 Підтримати проєкт';
 
 // --- §9.2: слова екрана «перевірити зараз» --------------------------------------
