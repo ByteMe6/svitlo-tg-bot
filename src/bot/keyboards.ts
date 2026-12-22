@@ -10,6 +10,7 @@ import type { QueueId } from '../model/types.js';
 import type { SavedAddress } from '../storage/addresses.js';
 import { labelDisplay, type Settings } from './settings.js';
 import { getT } from './locale.js';
+import { DONATE_STARS } from './texts.js';
 
 /** Головне reply-меню: 3 ряди × 3 (ТЗ §4.3). Ніколи не змінюється (§4.2.2).
  *  kyiv-режим: прибираємо «🗺 Карта» (ЗОЕ-мережі в Києві немає). */
@@ -175,16 +176,20 @@ export function moreKb(supportUrl: string, lang: 'uk' | 'ru' = 'uk'): InlineKeyb
     .text(t.MORE_HELP, 'more:help')
     .text(t.MORE_FEEDBACK, 'more:feedback')
     .row()
-    .text(t.LANG_BTN, 'more:lang');
+    .text(t.LANG_BTN, 'more:lang')
+    .row()
+    .url(t.MORE_DEVELOPER, 'https://t.me/Samedy_y');
   void supportUrl;
   return kb;
 }
 
 /** §9.12/§9.13: підтримка (URL-кнопка; без URL — кнопки немає). */
 export function supportKb(supportUrl: string, lang: 'uk' | 'ru' = 'uk'): InlineKeyboard | undefined {
-  if (!supportUrl) return undefined;
+  void supportUrl;
   const t = getT(lang);
-  return new InlineKeyboard().url(t.SUPPORT_BTN, supportUrl);
+  const kb = new InlineKeyboard();
+  for (const s of DONATE_STARS) kb.text(t.DONATE_BTN(s), `donate:${s}`).row();
+  return kb;
 }
 
 // --- Екран «🔔 Налаштування» (етап 6, ТЗ §6.2–6.6) ------------------------------------------------

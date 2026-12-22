@@ -7,7 +7,7 @@
 
 import type { QueueId, TimeRange } from '../model/types.js';
 import { labelDisplay, type Settings } from './settings.js';
-import { fromMinutes, fmtRanges, type NowStatus } from './format.js';
+import { fromMinutes, fmtRanges, currentOutageStatus, type NowStatus } from './format.js';
 
 /** Екранування legacy-Markdown для підстановок у текстах. */
 export function escMd(s: string): string {
@@ -303,8 +303,8 @@ export const SUPPORT_TEXT = `👋 Про проєкт
 💛 Усі гроші підуть на розвиток бота та оплату сервера. Це цілком
 добровільно: усі функції однакові для всіх.
 
-Банка відкрита в Monobank, але поповнити її можна карткою будь-якого банку,
-Apple Pay чи Google Pay: рахунок у Monobank не потрібен.
+Підтримати можна зірками Telegram ⭐ — прямо в чаті, без картки й реквізитів:
+оберіть суму кнопкою нижче.
 
 Не менш цінно розповісти про бота сусідам: /share`;
 
@@ -979,6 +979,18 @@ export const MORE_STAT = '📊 Статистика';
 export const MORE_SHARE = '🤝 Поділитися';
 export const MORE_HELP = '❓ Довідка';
 export const MORE_FEEDBACK = "✉️ Зворотній зв'язок";
+/** Кнопка «Розробник» у меню «Ще». */
+export const MORE_DEVELOPER = '👨‍💻 Розробник — @Samedy_y';
+/** Донат зірками: сума в кнопці. */
+export const DONATE_STARS = [25, 50, 100, 250];
+export function DONATE_BTN(stars: number): string {
+  return `⭐ ${stars}`;
+}
+export const DONATE_TITLE = 'Підтримка проєкту';
+export function DONATE_THANKS(stars: number): string {
+  return `Дякую за підтримку! ⭐ ${stars} зірки вже в розвитку бота.`;
+}
+export const DONATE_DESC = 'Дякуємо! Усі зірки підуть на розвиток бота й оплату сервера.';
 export const LANG_BTN = '🌐 Мова / Язык';
 export const BACK_BTN = '⬅️ Назад';
 export const UNIT_MIN = 'хв';

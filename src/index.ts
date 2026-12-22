@@ -4,6 +4,7 @@ import { createPool, migrate } from './storage/db.js';
 import { startServer } from './server.js';
 import { createBot } from './bot/bot.js';
 import { createScheduleService } from './bot/schedule-service.js';
+import { setScheduleSources } from './storage/schedules.js';
 import { SOURCE_BUILDERS, buildSources } from './sources/index.js';
 import {
   createLogNotifier,
@@ -52,6 +53,9 @@ async function main(): Promise<void> {
   const sources = kyivMode
     ? SOURCE_BUILDERS.filter((s) => s.name === 'kyiv_yasno')
     : buildSources(config.SOURCES);
+  // Київ: з БД читаємо лише записи kyiv_yasno (старі ЗОЕ-рядки тих самих
+  // дат не мають потрапляти в графіки — інакше «1.2…6.2» у пості каналу).
+  if (kyivMode) setScheduleSources(sources.map((s) => s.name));
   const schedules = createScheduleService({
     pool,
     sources,

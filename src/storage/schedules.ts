@@ -68,12 +68,25 @@ export async function saveDaySchedules(pool: Pool, days: DaySchedule[]): Promise
   }
 }
 
+/**
+ * Джерела, записи яких читаємо з таблиці schedules. null — усі (ЗОЕ-режим).
+ * У kyiv-режимі — лише 'kyiv_yasno': у БД лишаються старі ЗОЕ-рядки
+ * ('1.2'…'6.2' за ті самі дати), і без фільтра вони потрапляють у
+ * київські графіки як неіснуючі «групи» (баг каналу 22.12.2026).
+ */
+let activeSources: string[] | null = null;
+
+export function setScheduleSources(sources: string[] | null): void {
+  activeSources = sources;
+}
+
 /** Цілий день (усі черги одним DaySchedule) або null. */
 export async function loadDaySchedule(pool: Pool, date: string): Promise<DaySchedule | null> {
   const { rows } = await pool.query(
     `SELECT queue_id, ranges_json, cancelled_json, source, updated_at, fetched_at
-       FROM schedules WHERE date = $1`,
-    [date],
+       FROM schedules WHERE date = $1
+       ${activeSources ? 'AND source = ANY($2)' : ''}`,
+    activeSources ? [date, activeSources] : [date],
   );
   if (rows.length === 0) return null;
   const ranges: Partial<Record<QueueId, TimeRange[]>> = {};
@@ -112,8 +125,9 @@ export async function loadHistoryDays(
 ): Promise<HistoryDay[]> {
   const { rows } = await pool.query(
     `SELECT date, queue_id, ranges_json FROM schedules
-      WHERE date >= $1 AND date <= $2 ORDER BY date`,
-    [from, to],
+      WHERE date >= $1 AND date <= $2 ${activeSources ? 'AND source = ANY($3)' : ''}
+      ORDER BY date`,
+    activeSources ? [from, to, activeSources] : [from, to],
   );
   const byDate = new Map<string, Partial<Record<QueueId, TimeRange[]>>>();
   for (const r of rows as {

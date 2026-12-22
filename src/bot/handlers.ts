@@ -1405,6 +1405,49 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     await reply(ctx, lines.join('\n'), { reply_markup: cardKb(index, m.exact, lang) });
   }
 
+  // --- донат зірками ------------------------------------------------------------------
+
+  /** Інвойс у зірках (XTR): provider_token порожній, сума — ціле число зіркових. */
+  async function sendDonateInvoice(ctx: Context, stars: number): Promise<void> {
+    const t = getT(await langOf(ctx));
+    if (!ctx.chat?.id) return;
+    try {
+      await ctx.api.sendInvoice(
+        ctx.chat.id,
+        t.DONATE_TITLE,
+        t.DONATE_DESC,
+        `donate:${stars}`,
+        'XTR',
+        [{ label: `⭐ ${stars}`, amount: stars }],
+      );
+    } catch (err) {
+      logger.warn({ err: String(err), stars }, 'sendInvoice (XTR) не вдалося');
+    }
+  }
+
+  // Telegram обовʼязково чекає відповіді на pre-checkout — інакше оплата зірками скасовується.
+  bot.on('pre_checkout_query', async (ctx) => {
+    const payload = ctx.preCheckoutQuery?.invoice_payload ?? '';
+    const ok = /^donate:\d+$/.test(payload);
+    if (!ok) {
+      logger.warn({ payload }, 'pre_checkout: невідомий payload');
+      await ctx.answerPreCheckoutQuery(false, { error_message: 'Помилка платежу' }).catch(() => undefined);
+      return;
+    }
+    await ctx.answerPreCheckoutQuery(true).catch((e: unknown) =>
+      logger.warn({ err: String(e) }, 'answerPreCheckoutQuery'),
+    );
+  });
+
+  bot.on('message:successful_payment', async (ctx) => {
+    const msg = ctx.message;
+    const stars = msg.successful_payment?.total_amount ?? 0;
+    logger.info({ userId: ctx.from?.id, stars, currency: 'XTR' }, 'донат отримано');
+    if (!ctx.from) return;
+    const t = getT(await langOf(ctx));
+    await reply(ctx, t.DONATE_THANKS(stars)).catch(() => undefined);
+  });
+
   // --- callback-и ----------------------------------------------------------------------
 
   bot.on('callback_query:data', async (ctx, next) => {
@@ -1415,6 +1458,14 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     // Етап 7: мова користувача для всіх гілок-відповідей (§12 ТЗ).
     const lang = await langOf(ctx);
     const t = getT(lang);
+
+    // Донат зірками Telegram (XTR): рахунок-інвойс у чаті, без картки й банка.
+    const donate = /^donate:(\d+)$/.exec(data);
+    if (donate) {
+      await answer();
+      await sendDonateInvoice(ctx, Number(donate[1]));
+      return;
+    }
 
     // Етап 14 (kyiv): вибір вулиці з кнопок ДТЕК-пошуку.
     if (data.startsWith('kyivs:')) {

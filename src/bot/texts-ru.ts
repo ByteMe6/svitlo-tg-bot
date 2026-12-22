@@ -306,8 +306,8 @@ export const SUPPORT_TEXT = `👋 О проекте
 💛 Все деньги пойдут на развитие бота и оплату сервера. Это совсем
 добровольно: все функции одинаковые для всех.
 
-Банка открыта в Monobank, но пополнить её можно картой любого банка,
-Apple Pay или Google Pay: счёт в Monobank не нужен.
+Поддержать можно звёздами Telegram ⭐ — прямо в чате, без карты и реквизитов:
+выберите сумму кнопкой ниже.
 
 Не менее ценно рассказать о боте соседям: /share`;
 
@@ -959,6 +959,18 @@ export const MORE_STAT = '📊 Статистика';
 export const MORE_SHARE = '🤝 Поделиться';
 export const MORE_HELP = '❓ Справка';
 export const MORE_FEEDBACK = '✉️ Обратная связь';
+/** Кнопка «Разработчик» в меню «Ещё». */
+export const MORE_DEVELOPER = '👨‍💻 Разработчик — @Samedy_y';
+/** Донат звёздами: сумма в кнопке. */
+export const DONATE_STARS = [25, 50, 100, 250];
+export function DONATE_BTN(stars: number): string {
+  return `⭐ ${stars}`;
+}
+export const DONATE_TITLE = 'Поддержка проекта';
+export function DONATE_THANKS(stars: number): string {
+  return `Спасибо за поддержку! ⭐ ${stars} звёзд уже в развитии бота.`;
+}
+export const DONATE_DESC = 'Спасибо! Все звёзды пойдут на развитие бота и оплату сервера.';
 export const LANG_BTN = '🌐 Мова / Язык';
 export const BACK_BTN = '⬅️ Назад';
 export const UNIT_MIN = 'мин';
