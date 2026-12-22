@@ -71,6 +71,26 @@ export function rangesMinutes(ranges: TimeRange[]): number {
   return ranges.reduce((sum, r) => sum + (toMinutes(r.end) - toMinutes(r.start)), 0);
 }
 
+/**
+ * Поточний стан за інтервалами дня (inline §6.7, задача №3.3):
+ * now всередині інтервалу → світла немає до `until` (кінець інтервалу);
+ * між інтервалами → світло є до `until` (початок наступного) або весь
+ * залишок доби (until = null, якщо відключень більше немає).
+ */
+export function currentOutageStatus(
+  ranges: TimeRange[],
+  nowHhmm: string,
+): { on: boolean; until: string | null } {
+  const now = toMinutes(nowHhmm);
+  for (const r of ranges) {
+    const start = toMinutes(r.start);
+    const end = toMinutes(r.end);
+    if (now >= start && now < end) return { on: false, until: r.end };
+    if (now < start) return { on: true, until: r.start };
+  }
+  return { on: true, until: null };
+}
+
 /** «10 год 30 хв» / «10 ч 30 мин» / «5 год» / «5 ч» / «45 хв» / «45 мин» (ТЗ §7.2, §12). */
 export function fmtDuration(mins: number, lang: 'uk' | 'ru' = 'uk'): string {
   const h = Math.floor(mins / 60);

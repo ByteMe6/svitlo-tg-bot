@@ -41,6 +41,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --from=build --chown=svitlo:svitlo /app/dist ./dist
+# Шрифти для картинки-графіка каналу (Noto Sans, OFL)
+COPY assets/fonts ./assets/fonts
 COPY --from=webapp --chown=svitlo:svitlo /app/webapp/dist ./webapp-dist
 USER svitlo
 

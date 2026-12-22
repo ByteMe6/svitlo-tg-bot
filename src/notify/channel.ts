@@ -10,7 +10,8 @@
 // ігнор «message is not modified», 48h-правило, пін живого поста, throttle
 // помилки прав адміна (channel_no_rights — раз на годину).
 
-import { InlineKeyboard, type Bot } from 'grammy';
+import { InlineKeyboard, InputFile, type Bot } from 'grammy';
+import { hydrateFiles } from '@grammyjs/files';
 import type { Pool } from 'pg';
 import { fingerprintRanges } from '../model/types.js';
 import { dateKyiv, hhmmKyiv, addDays } from '../core/time.js';
@@ -27,6 +28,8 @@ import {
   type ChangeLogEntry,
   type GroupSchedules,
 } from './channel-post.js';
+import { renderKyivDayImage } from './channel-image.js';
+import { formatDateHuman } from '../bot/format.js';
 
 /** Стан поста дня/завтра в app_state. */
 type DayPostState = {
@@ -36,7 +39,11 @@ type DayPostState = {
   updatedAtHhmm: string | null;
   changeLog: ChangeLogEntry[];
   createdAt: string; // ISO — для 48h-правила (§10.15.7)
-};
+  /** Повідомлення з картинкою-графіком під постом (немає — ще не надіслано). */
+  imgMsgId?: number;
+  /** Відбиток даних, за якими намальована картинка. */
+  imgFp?: string;
+}
 
 export interface ChannelPublisherDeps {
   pool: Pool;
@@ -70,6 +77,9 @@ export class KyivChannelPublisher {
   constructor(deps: ChannelPublisherDeps) {
     this.deps = deps;
     this.intervalMs = deps.intervalMs ?? 60_000;
+    // Картинку в каналі оновлюємо новим файлом (editMessageMedia) — для цього
+    // потрібен files-плагін grammY (вивантаження медіа при редагуванні).
+    deps.bot.api.config.use(hydrateFiles(deps.bot.token));
   }
 
   start(): void {
@@ -108,6 +118,7 @@ export class KyivChannelPublisher {
     const state = await getAppState<DayPostState>(this.deps.pool, key);
     if (state) {
       await this.refreshPost(key, state, today, 'today', false);
+      await this.syncImage(key, state, today, 'today', state.ranges, state.updatedAtHhmm);
       return;
     }
     const day = await loadDaySchedule(this.deps.pool, today);
@@ -146,6 +157,8 @@ export class KyivChannelPublisher {
       await this.closePreviousDay(today);
       await this.pinFresh(tmState.msgId);
       await setAppState(this.deps.pool, key, {
+        imgMsgId: tmState.imgMsgId,
+        imgFp: tmState.imgFp,
         msgId: tmState.msgId,
         fingerprint: fp,
         ranges,
@@ -154,6 +167,15 @@ export class KyivChannelPublisher {
         createdAt: new Date().toISOString(),
       } satisfies DayPostState);
       await setAppState(this.deps.pool, tmKey, null);
+      // Картка «на завтра» тепер «на сьогодні» — перемальовуємо тим самим постом.
+      await this.syncImage(
+        key,
+        (await getAppState<DayPostState>(this.deps.pool, key)) ?? tmState,
+        today,
+        'today',
+        ranges,
+        updatedAtHhmm,
+      );
       logger.info({ date: today }, 'вечірній пост promoted у живий');
       return;
     }
@@ -180,6 +202,7 @@ export class KyivChannelPublisher {
     const state = await getAppState<DayPostState>(this.deps.pool, key);
     if (state) {
       await this.refreshPost(key, state, tomorrow, 'tomorrow', false);
+      await this.syncImage(key, state, tomorrow, 'tomorrow', state.ranges, state.updatedAtHhmm);
       return;
     }
     const text = formatKyivDayPost({
@@ -219,6 +242,7 @@ export class KyivChannelPublisher {
       } catch {
         // Не вдалося закрити — не критично, стан все одно чистимо.
       }
+      await this.dropImage(state);
       await setAppState(this.deps.pool, key, null);
       return;
     }
@@ -259,6 +283,7 @@ export class KyivChannelPublisher {
       return;
     }
     await this.saveState(key, state.msgId, fp, day.ranges, day.updatedAt, changeLog);
+    await this.syncImage(key, state, dateIso, kind, day.ranges, day.updatedAt);
     if (changeText) await this.bumpChangeCounter(dateIso);
   }
 
@@ -322,6 +347,7 @@ export class KyivChannelPublisher {
         logger.debug({ err: msg, prevKey }, 'закриття вчорашнього поста пропущено');
       }
     }
+    await this.dropImage(prev);
     await setAppState(this.deps.pool, prevKey, null);
   }
 
@@ -383,6 +409,58 @@ export class KyivChannelPublisher {
 
   // --- Допоміжне ------------------------------------------------------------------------
 
+  /**
+   * Картинка-графік під постом (рішення №4, п. 4.5): немає — надсилаємо;
+   * дані змінились — перемальовуємо тим самим повідомленням.
+   */
+  private async syncImage(
+    key: string,
+    state: DayPostState,
+    dateIso: string,
+    kind: 'today' | 'tomorrow',
+    ranges: GroupSchedules,
+    updatedAtHhmm: string | null,
+  ): Promise<void> {
+    const imgFp = `${fingerprintRanges(ranges)}|${updatedAtHhmm ?? ''}|${kind}`;
+    if (state.imgMsgId && state.imgFp === imgFp) return;
+    const png = renderKyivDayImage({
+      title: kind === 'today' ? 'Графік відключень на сьогодні' : 'Графік відключень на завтра',
+      subtitle: formatDateHuman(dateIso) + (updatedAtHhmm ? ` · оновлено ${updatedAtHhmm}` : ''),
+      ranges,
+    });
+    try {
+      const file = new InputFile(png, 'schedule.png');
+      if (state.imgMsgId) {
+        await this.deps.bot.api.editMessageMedia(this.deps.channelId, state.imgMsgId, {
+          type: 'photo',
+          media: file,
+        });
+      } else {
+        const m = await this.deps.bot.api.sendPhoto(this.deps.channelId, file, {
+          disable_notification: true,
+        });
+        state.imgMsgId = m.message_id;
+      }
+      const cur = await getAppState<DayPostState>(this.deps.pool, key);
+      if (cur) await setAppState(this.deps.pool, key, { ...cur, imgMsgId: state.imgMsgId, imgFp });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (state.imgMsgId && /message to edit not found|message id not found/i.test(msg)) {
+        // Картинку видалив адмін — наступний тік надішле нову.
+        const cur = await getAppState<DayPostState>(this.deps.pool, key);
+        if (cur) await setAppState(this.deps.pool, key, { ...cur, imgMsgId: undefined, imgFp: undefined });
+        return;
+      }
+      logger.warn({ err: msg }, 'картинка графіка: не вдалося оновити');
+    }
+  }
+
+  /** Видалити картинку закритого поста (вона більше не оновлюється). */
+  private async dropImage(state: DayPostState): Promise<void> {
+    if (!state.imgMsgId) return;
+    await this.deps.bot.api.deleteMessage(this.deps.channelId, state.imgMsgId).catch(() => undefined);
+  }
+
   private async saveState(
     key: string,
     msgId: number,
@@ -391,7 +469,10 @@ export class KyivChannelPublisher {
     updatedAtHhmm: string | null,
     changeLog: ChangeLogEntry[],
   ): Promise<void> {
+    const prev = await getAppState<DayPostState>(this.deps.pool, key);
     await setAppState(this.deps.pool, key, {
+      imgMsgId: prev?.imgMsgId,
+      imgFp: prev?.imgFp,
       msgId,
       fingerprint,
       ranges,

@@ -184,8 +184,9 @@ describe('formatKyivDayPost', () => {
     });
     const lines = text.split('\n');
     expect(lines[0]).toBe('⚡ Графік на сьогодні, 14 грудня · оновлено 22:52');
-    expect(text).toContain('🔴 1.1, 7.1: 00:00 – 00:30');
-    expect(text).toContain('🔴 2.2: 02:30 – 07:30');
+    expect(text).toContain('Груп з відключеннями: 3 · без відключень: 1');
+    expect(text).toContain('🔴 1.1, 7.1: 00:00–00:30');
+    expect(text).toContain('🔴 2.2: 02:30–07:30');
     expect(text).toContain('🟢 Без відключень: 3.1');
     expect(text).toContain('Графік у цьому пості завжди актуальний');
     expect(text).not.toContain('Що змінювалось');
@@ -197,7 +198,7 @@ describe('formatKyivDayPost', () => {
       ranges: { '1.1': [{ start: '00:00', end: '00:30' }] },
       changedGroups: ['1.1'],
     });
-    expect(text).toContain('🔴 1.1: 00:00 – 00:30 ✏️');
+    expect(text).toContain('🔴 1.1: 00:00–00:30 ✏️');
   });
 
   it('вечірній пост на завтра — заголовок ☀️', () => {
@@ -344,5 +345,22 @@ describe('computeWeeklyStats + formatWeeklySummary (§10.15.6)', () => {
     expect(s.deltaPct).toBeNull();
     const text = formatWeeklySummary(s);
     expect(text).not.toContain('тижнем раніше');
+  });
+});
+
+describe('renderKyivDayImage (рішення №4, п. 4.5)', () => {
+  it('малює PNG-сітку 60 груп', async () => {
+    const { renderKyivDayImage } = await import('../src/notify/channel-image.js');
+    const ranges: Record<string, { start: string; end: string }[]> = {};
+    for (let i = 1; i <= 60; i++) {
+      ranges[`${i}.1`] = i % 10 === 0 ? [] : [{ start: '03:30', end: '06:30' }];
+    }
+    const png = renderKyivDayImage({
+      title: 'Графік відключень на сьогодні',
+      subtitle: '22 грудня · оновлено 20:45',
+      ranges,
+    });
+    expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    expect(png.length).toBeGreaterThan(50_000);
   });
 });

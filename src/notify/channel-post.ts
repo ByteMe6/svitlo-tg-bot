@@ -168,13 +168,14 @@ export interface DayPostInput {
 
 function assemblePost(
   title: string,
+  summaryLines: string[],
   scheduleLines: string[],
   changeLog: ChangeLogEntry[],
   footer: string,
   pointer: string,
 ): string {
   const out: string[] = [title, ''];
-  out.push(...scheduleLines, '');
+  out.push(...summaryLines, ...scheduleLines, '');
   if (pointer) out.push(pointer, '');
   if (changeLog.length > 0) {
     out.push('✏️ Що змінювалось');
@@ -213,10 +214,16 @@ export function formatKyivDayPost(input: DayPostInput): string {
   const noPower = sortKyivGroups(
     Object.keys(ranges).filter((k) => (ranges[k] ?? []).length === 0),
   );
+  // Рядок-резюме угорі: скільки груп і скільки з них без світла за графіком.
+  const withOutages = blocks.reduce((n, b) => n + b.groups.length, 0);
+  const summary =
+    blocks.length > 0
+      ? `Груп з відключеннями: ${withOutages} · без відключень: ${noPower.length}`
+      : '';
 
   const scheduleLines: string[] = blocks.map((b) => {
     const mark = b.groups.some((g) => changed.has(g)) ? ' ✏️' : '';
-    return `🔴 ${b.groups.join(', ')}: ${fmtRanges(b.ranges)}${mark}`;
+    return `🔴 ${b.groups.join(', ')}: ${fmtRanges(b.ranges, false)}${mark}`;
   });
   if (noPower.length > 0) {
     scheduleLines.push(`🟢 Без відключень: ${noPower.join(', ')}`);
@@ -228,18 +235,18 @@ export function formatKyivDayPost(input: DayPostInput): string {
   }
 
   const footer = closed ? FOOTER_CLOSED : FOOTER_LIVE;
-  let text = assemblePost(title, scheduleLines, changeLog, footer, '');
+  let text = assemblePost(title, summary ? [summary, ''] : [], scheduleLines, changeLog, footer, '');
   if (botUsername && text.length > MAX_POST_CHARS) {
     // 60 різних розкладів + журнал можуть не влісти у 4096 символів:
     // скорочуємо кінець розкладу, лишаємо вказівник на бота.
     const pointer = `…\nПовний графік усіх груп — у боті: https://t.me/${botUsername}`;
     while (scheduleLines.length > 1) {
       scheduleLines.pop();
-      text = assemblePost(title, scheduleLines, changeLog, footer, pointer);
+      text = assemblePost(title, summary ? [summary, ''] : [], scheduleLines, changeLog, footer, pointer);
       if (text.length <= MAX_POST_CHARS) break;
     }
     if (text.length > MAX_POST_CHARS) {
-      text = assemblePost(title, scheduleLines.slice(0, 1), [], footer, pointer);
+      text = assemblePost(title, summary ? [summary, ''] : [], scheduleLines.slice(0, 1), [], footer, pointer);
     }
   }
   return text;
