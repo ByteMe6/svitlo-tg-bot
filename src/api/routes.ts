@@ -8,6 +8,7 @@ import type { QueueId, TimeRange, DaySchedule } from '../model/types.js';
 import { isKyivGroupKey, isQueueId, QUEUE_IDS } from '../model/types.js';
 import { kyivGroupKey } from '../sources/kyiv-yasno.js';
 import { KyivDirectory } from '../sources/kyiv-directory.js';
+import { KyivGeo } from '../sources/kyiv-geo.js';
 import type { ScheduleService } from '../bot/schedule-service.js';
 import { loadSettings, mergedQueues } from '../bot/settings.js';
 import { currentStatus } from '../bot/format.js';
@@ -162,6 +163,8 @@ export function createApiRouter(deps: ApiDeps): Router {
   const kyivDir = kyivMode
     ? deps.kyivDirectory ?? new KyivDirectory({ timeoutMs: KYIV_TIMEOUT_MS })
     : null;
+  // Публічна карта: координати вулиць ДТЕК (Nominatim, кеш kyiv_geo).
+  const kyivGeo = kyivMode ? new KyivGeo(pool, { timeoutMs: KYIV_TIMEOUT_MS }) : null;
   const getIndex = createIndexCache(pool);
   const router = Router();
 
@@ -381,6 +384,8 @@ export function createApiRouter(deps: ApiDeps): Router {
       return;
     }
     const q = String(req.query.q ?? '').trim();
+    // Назва вулиці для геокодування (фронтенд передає вибрану вулицю).
+    const streetName = String(req.query.street ?? '').trim().slice(0, 120);
     const day = await schedules.today();
     const dayRanges = day?.ranges ?? {};
     try {
@@ -390,16 +395,33 @@ export function createApiRouter(deps: ApiDeps): Router {
       const refs = await Promise.all(
         houses.map((h) => kyivDir.group(streetId, h.id).catch(() => null)),
       );
-      const list: { id: number; house: string; group: QueueId; ranges: TimeRange[] }[] = [];
+      // Координати: одна геокодована точка вулиці + стабільний джитер будинку.
+      const point =
+        streetName && kyivGeo
+          ? await kyivGeo.geocodeStreet(streetId, streetName).catch(() => null)
+          : null;
+      const list: {
+        id: number;
+        house: string;
+        group: QueueId;
+        ranges: TimeRange[];
+        lat: number | null;
+        lng: number | null;
+      }[] = [];
       for (let i = 0; i < houses.length; i++) {
         const ref = refs[i];
         if (!ref) continue;
         const group = kyivGroupKey(ref);
+        const coords = point
+          ? houseCoords(`kyiv:${streetId}`, `kyiv:${houses[i]!.value}`, point)
+          : null;
         list.push({
           id: houses[i]!.id,
           house: houses[i]!.value,
           group,
           ranges: dayRanges[group] ?? [],
+          lat: coords?.lat ?? null,
+          lng: coords?.lng ?? null,
         });
       }
       res.set('Cache-Control', 'public, max-age=60');

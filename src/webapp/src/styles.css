@@ -1263,3 +1263,104 @@ body {
   margin-top: 3px;
 }
 
+
+/* --- Публічна інтерактивна карта Києва: Leaflet + нижній лист ------------- */
+.map-live {
+  overflow: hidden;
+}
+
+.map-live .map-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+/* Пошук і кнопка «назад» — поверх карти */
+.map-live .map-top {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 700;
+}
+
+.map-live .map-search input {
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.map-live .map-suggest {
+  z-index: 750;
+}
+
+/* Легенда кольорів у лівому верхньому куті під пошуком */
+.map-legend {
+  position: absolute;
+  top: 62px;
+  left: 10px;
+  z-index: 650;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.map-legend span {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(15, 17, 21, 0.85);
+  border: 1px solid var(--sep);
+  backdrop-filter: blur(4px);
+}
+
+.map-legend .legend-on {
+  color: #86efac;
+}
+
+.map-legend .legend-off {
+  color: #fca5a5;
+}
+
+/* Зум Leaflet — під пошуком праворуч */
+.map-live .leaflet-top {
+  top: 56px;
+}
+
+.map-live .leaflet-control-attribution {
+  max-width: 70vw;
+  font-size: 10px;
+  background: rgba(15, 17, 21, 0.7);
+  color: #9ca3af;
+}
+
+.map-live .leaflet-control-attribution a {
+  color: #9ca3af;
+}
+
+/* Нижній лист: список будинків і картка обраного будинку */
+.map-live .kyiv-body.kyiv-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 600;
+  max-width: 720px;
+  max-height: 44vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 0 auto;
+  padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  background: rgba(23, 26, 33, 0.96);
+  border-top: 1px solid var(--sep);
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(6px);
+}
+
+.map-live .map-footer-note {
+  margin: 4px 0;
+}
+
+.map-live .map-house-card {
+  margin-top: 4px;
+}

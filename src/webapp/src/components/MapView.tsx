@@ -1,16 +1,14 @@
-// Екран «Карта» — київська модель «за адресами» (задача 4.7, рішення
-// замовника №3 задача 4): заміна ЗОЕ-мапи етапу 9 з 20 тис. маркерів.
-//
-// Потік: пошук вулиці (debounce 300 мс → /api/map/streets) → вибір вулиці →
-// /api/map/houses (будинки + група + інтервали на сьогодні) → картка будинку
-// зі статусом «зараз» і таймлайном доби. «▶ Програти день» лишено: анімує
-// маркер часу по таймлайну обраного будинку.
-//
-// Тайлова мапа (Leaflet/MapLibre) прибрана: у київському режимі в нас немає
-// координат будинків ДТЕК, а вимога — саме пошукова модель без масового
-// рендеру. Лениво завантажується як і раніше (окремий чанк).
+// Екран «Карта» — київська інтерактивна мапа (Leaflet + OSM/CARTO тайли):
+// пошук вулиці (debounce 300 мс → /api/map/streets) → вибір вулиці →
+// /api/map/houses (будинки + група + інтервали + координати) → маркери на
+// карті: 🔴 без світла / 🟢 світло є (оновлюються під час «програвання дня»),
+// нижній лист — список будинків і картка обраного з таймлайном доби.
+// Точка вулиці — геокодування Nominatim на сервері (кеш kyiv_geo), будинки —
+// стабільний джитер навколо неї. Лениво завантажується окремим чанком.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import {
   api,
   BOT_USERNAME_FALLBACK,
@@ -27,6 +25,10 @@ const PLAY_TICK_MS = 150;
 const PLAY_STEP = 5;
 /** Debounce пошуку вулиць, мс (рішення №3: оптимізації). */
 const SEARCH_DEBOUNCE_MS = 300;
+/** Центр Києва за замовчуванням (Хрещатик). */
+const KYIV_CENTER: [number, number] = [50.4501, 30.5234];
+const TILE_URL = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+const TILE_ATTR = '&copy; OpenStreetMap contributors &copy; CARTO';
 
 /** Поділ запиту на вулицю та номер будинку: «Хрещатик 22», «Хрещатик, 22а». */
 function splitHouseQuery(q: string): { street: string; house: string } {
@@ -78,8 +80,49 @@ export default function MapView({ lang, botUsername }: Props) {
   const [viewMin, setViewMin] = useState<number | null>(null); // null = «зараз»
   const [playing, setPlaying] = useState(false);
   const [saveState, setSaveState] = useState<'idle' | 'busy' | 'done' | 'error'>('idle');
+  const [nowMin, setNowMin] = useState(() => kyivMinuteOfDay());
 
   const seqRef = useRef(0); // захист від гонок debounce-запитів
+
+  // --- Leaflet: ініціалізація один раз ----------------------------------------
+  const mapEl = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const layerRef = useRef<L.LayerGroup | null>(null);
+  const fitKeyRef = useRef<string>('');
+
+  useEffect(() => {
+    if (!mapEl.current || mapRef.current) return;
+    const map = L.map(mapEl.current, {
+      center: KYIV_CENTER,
+      zoom: 12,
+      zoomControl: false,
+      attributionControl: true,
+    });
+    L.tileLayer(TILE_URL, {
+      attribution: TILE_ATTR,
+      maxZoom: 19,
+      subdomains: 'abcd',
+    }).addTo(map);
+    L.control.zoom({ position: 'topright' }).addTo(map);
+    const layer = L.layerGroup().addTo(map);
+    mapRef.current = map;
+    layerRef.current = layer;
+    // Інвалідація розміру після першого кадру (щоб тайли заповнили екран).
+    const t = window.setTimeout(() => map.invalidateSize(), 150);
+    return () => {
+      window.clearTimeout(t);
+      map.remove();
+      mapRef.current = null;
+      layerRef.current = null;
+    };
+  }, []);
+
+  // Щохвилини оновлюємо «зараз», якщо не програємо день вручну.
+  useEffect(() => {
+    if (viewMin !== null) return;
+    const id = window.setInterval(() => setNowMin(kyivMinuteOfDay()), 30_000);
+    return () => window.clearInterval(id);
+  }, [viewMin]);
 
   // --- пошук вулиць: debounce 300 мс → /api/map/streets -----------------------
 
@@ -121,7 +164,7 @@ export default function MapView({ lang, botUsername }: Props) {
     setHousesLoading(true);
     setHousesError(false);
     try {
-      const r = await api.mapHouses(s.id, housePart);
+      const r = await api.mapHouses(s.id, housePart, s.name);
       if (seq !== seqRef.current) return;
       setHouses(r.houses);
     } catch (e) {
@@ -141,6 +184,7 @@ export default function MapView({ lang, botUsername }: Props) {
       setHouseId(null);
       setViewMin(null);
       setPlaying(false);
+      fitKeyRef.current = '';
       void loadHouses(s, splitHouseQuery(query).house);
     },
     [loadHouses, query],
@@ -153,6 +197,8 @@ export default function MapView({ lang, botUsername }: Props) {
     setQuery('');
     setViewMin(null);
     setPlaying(false);
+    fitKeyRef.current = '';
+    mapRef.current?.setView(KYIV_CENTER, 12);
   }, []);
 
   // --- програвання дня: рухомо «хвилину» по таймлайну ---------------------------
@@ -174,7 +220,6 @@ export default function MapView({ lang, botUsername }: Props) {
     () => houses.find((h) => h.id === houseId) ?? null,
     [houses, houseId],
   );
-  const nowMin = kyivMinuteOfDay();
   const minute = viewMin ?? nowMin;
 
   const openWhy = useCallback((): void => {
@@ -230,12 +275,57 @@ export default function MapView({ lang, botUsername }: Props) {
     window.location.href = url.toString();
   }, []);
 
+  // --- маркери на карті: колір = статус на обраній хвилині ---------------------
+  useEffect(() => {
+    const map = mapRef.current;
+    const layer = layerRef.current;
+    if (!map || !layer) return;
+    layer.clearLayers();
+    const pts: L.LatLngTuple[] = [];
+    for (const h of houses) {
+      if (typeof h.lat !== 'number' || typeof h.lng !== 'number') continue;
+      const st = statusOf(h, minute);
+      const isSel = h.id === houseId;
+      const marker = L.circleMarker([h.lat, h.lng], {
+        radius: isSel ? 11 : 7,
+        color: isSel ? '#ffd166' : st.cls === 'out' ? '#ef4444' : '#22c55e',
+        weight: isSel ? 3 : 1.5,
+        fillColor: st.cls === 'out' ? '#ef4444' : '#22c55e',
+        fillOpacity: 0.9,
+      });
+      marker.bindTooltip(`${street?.name ?? ''}, ${h.house} · ${d.mapGroup(h.group)}`, {
+        direction: 'top',
+        offset: [0, -8],
+      });
+      marker.on('click', () => {
+        hapticSelection();
+        setHouseId(h.id);
+        setViewMin(null);
+        setPlaying(false);
+      });
+      marker.addTo(layer);
+      pts.push([h.lat, h.lng]);
+    }
+    if (street && pts.length > 0) {
+      const key = `${street.id}:${houses.length}`;
+      if (fitKeyRef.current !== key) {
+        fitKeyRef.current = key;
+        const bounds = L.latLngBounds(pts);
+        map.fitBounds(bounds.pad(0.35), { maxZoom: 16, animate: false });
+      }
+    }
+  }, [houses, street, minute, houseId, d, statusOf]);
+
   // --- рендер --------------------------------------------------------------------
 
   const selStatus = selected ? statusOf(selected, minute) : null;
+  const hasGeo = houses.some((h) => typeof h.lat === 'number' && typeof h.lng === 'number');
+  const shownHouses = houses;
 
   return (
-    <div className="map-screen map-kyiv">
+    <div className="map-screen map-kyiv map-live">
+      <div ref={mapEl} className="map-canvas" aria-label="Карта Києва" />
+
       <div className="map-top">
         <button type="button" className="btn small map-back" onClick={back}>
           {d.mapBack}
@@ -265,8 +355,15 @@ export default function MapView({ lang, botUsername }: Props) {
         </div>
       </div>
 
-      <div className="kyiv-body">
-        {!street && query.trim().length < 2 && <div className="chips-hint">{d.mapAddrHint}</div>}
+      <div className="map-legend" aria-hidden="true">
+        <span className="legend-on">{d.mapLegendOn}</span>
+        <span className="legend-off">{d.mapLegendOff}</span>
+      </div>
+
+      <div className="kyiv-body kyiv-sheet">
+        {!street && query.trim().length < 2 && (
+          <div className="chips-hint">{d.mapAddrHint}</div>
+        )}
 
         {street && (
           <>
@@ -281,7 +378,11 @@ export default function MapView({ lang, botUsername }: Props) {
             {!housesLoading && housesError && (
               <div className="error-banner" role="alert">
                 <span>{d.mapDirError}</span>
-                <button type="button" className="btn small" onClick={() => void loadHouses(street, splitHouseQuery(query).house)}>
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => void loadHouses(street, splitHouseQuery(query).house)}
+                >
                   {d.retry}
                 </button>
               </div>
@@ -289,12 +390,15 @@ export default function MapView({ lang, botUsername }: Props) {
             {!housesLoading && !housesError && houses.length === 0 && (
               <div className="chips-hint">{d.mapNoHouses}</div>
             )}
+            {!housesLoading && !housesError && houses.length > 0 && !hasGeo && (
+              <div className="chips-hint">{d.mapGeoError}</div>
+            )}
 
             {/* Список будинків: група + статус «зараз» */}
-            {houses.length > 0 && (
+            {shownHouses.length > 0 && (
               <ul className="kyiv-houses">
-                {houses.map((h) => {
-                  const st = statusOf(h, nowMin);
+                {shownHouses.map((h) => {
+                  const st = statusOf(h, minute);
                   return (
                     <li key={h.id}>
                       <button
@@ -305,6 +409,9 @@ export default function MapView({ lang, botUsername }: Props) {
                           setHouseId(h.id);
                           setViewMin(null);
                           setPlaying(false);
+                          if (typeof h.lat === 'number' && typeof h.lng === 'number') {
+                            mapRef.current?.panTo([h.lat, h.lng]);
+                          }
                         }}
                       >
                         <span className="kyiv-house-name">
@@ -415,7 +522,11 @@ export default function MapView({ lang, botUsername }: Props) {
                     disabled={saveState === 'busy'}
                     onClick={() => void saveSelected()}
                   >
-                    {saveState === 'done' ? d.mapSaved : saveState === 'error' ? d.saveError : d.mapSaveAddr}
+                    {saveState === 'done'
+                      ? d.mapSaved
+                      : saveState === 'error'
+                        ? d.saveError
+                        : d.mapSaveAddr}
                   </button>
                   <button type="button" className="btn small" onClick={openWhy}>
                     {d.whyNoLight}

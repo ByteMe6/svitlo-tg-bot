@@ -100,6 +100,9 @@ export type Dict = {
   mapIntervals: string; // «графік: інтервали»
   mapTimeline: string; // «Таймлайн доби»
   mapHousesCount: (n: string) => string; // «22 будинки»
+  mapLegendOn: string; // «🟢 зі світлом»
+  mapLegendOff: string; // «🔴 без світла»
+  mapGeoError: string; // «Не вдалося визначити координати вулиці»
   // Усі черги
   allQueuesTitle: string; // «Усі черги, сьогодні»
   // Завтра без графіка (§11.1, точний текст ТЗ)
@@ -213,6 +216,9 @@ export const uk: Dict = {
   mapIntervals: 'графік: інтервали',
   mapTimeline: 'Таймлайн доби',
   mapHousesCount: (n) => `${n} будинки`,
+  mapLegendOn: '🟢 зі світлом',
+  mapLegendOff: '🔴 без світла',
+  mapGeoError: 'Не вдалося визначити координати вулиці на карті',
   allQueuesTitle: 'Усі черги, сьогодні',
   tomorrowNoneHead:
     'Офіційного графіка ще немає. Yasno зазвичай публікує його напередодні між 19:30 і 22:00, і я одразу надішлю.',
@@ -324,6 +330,9 @@ export const ru: Dict = {
   mapIntervals: 'график: интервалы',
   mapTimeline: 'Таймлайн суток',
   mapHousesCount: (n) => `${n} дома`,
+  mapLegendOn: '🟢 со светом',
+  mapLegendOff: '🔴 без света',
+  mapGeoError: 'Не удалось определить координаты улицы на карте',
   allQueuesTitle: 'Все очереди, сегодня',
   tomorrowNoneHead:
     'Официального графика ещё нет. Yasno обычно публикует его накануне между 19:30 и 22:00, и я сразу пришлю.',

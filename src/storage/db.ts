@@ -199,6 +199,22 @@ CREATE INDEX IF NOT EXISTS idx_reports_queue_at ON reports (queue, at DESC);
 CREATE INDEX IF NOT EXISTS idx_reports_user_at  ON reports (user_id, at DESC);
 `,
   },
+  {
+    // Публічна інтерактивна карта Києва (сайт + вебап): координати вулиць
+    // довідника ДТЕК (Nominatim, 1 запит/сек, кеш назавжди) — за ними
+    // розкладаємо будинки детермінованим джитером (як у ЗОЕ-мапі).
+    version: 8,
+    sql: `
+CREATE TABLE IF NOT EXISTS kyiv_geo (
+  street_id   integer PRIMARY KEY,
+  street_name text    NOT NULL,
+  lat         double precision NOT NULL,
+  lng         double precision NOT NULL,
+  bbox        jsonb,
+  geocoded_at timestamptz NOT NULL DEFAULT now()
+);
+`,
+  },
 ];
 
 export async function migrate(pool: Pool): Promise<void> {

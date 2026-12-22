@@ -97,6 +97,9 @@ export type MapHouseItem = {
   house: string;
   group: QueueId; // ключ групи Yasno ('1.1'…'60.1')
   ranges: TimeRange[];
+  /** Координати для інтерактивної карти (null — вулицю не геокодовано). */
+  lat?: number | null;
+  lng?: number | null;
 };
 
 export type MapHousesResponse = {
@@ -178,8 +181,10 @@ export const api = {
   mapStreets: (q: string): Promise<{ streets: MapStreet[] }> =>
     apiFetch(`/api/map/streets?q=${encodeURIComponent(q)}`),
 
-  mapHouses: (streetId: number, q = ''): Promise<MapHousesResponse> =>
+  mapHouses: (streetId: number, q = '', street = ''): Promise<MapHousesResponse> =>
     apiFetch(
-      `/api/map/houses?streetId=${streetId}${q ? `&q=${encodeURIComponent(q)}` : ''}`,
+      `/api/map/houses?streetId=${streetId}${q ? `&q=${encodeURIComponent(q)}` : ''}${
+        street ? `&street=${encodeURIComponent(street)}` : ''
+      }`,
     ),
 };
