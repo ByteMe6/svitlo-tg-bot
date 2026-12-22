@@ -421,7 +421,7 @@ export class KyivChannelPublisher {
     ranges: GroupSchedules,
     updatedAtHhmm: string | null,
   ): Promise<void> {
-    const imgFp = `${fingerprintRanges(ranges)}|${updatedAtHhmm ?? ''}|${kind}`;
+    const imgFp = `v2|${fingerprintRanges(ranges)}|${updatedAtHhmm ?? ''}|${kind}`;
     if (state.imgMsgId && state.imgFp === imgFp) return;
     const png = renderKyivDayImage({
       title: kind === 'today' ? 'Графік відключень на сьогодні' : 'Графік відключень на завтра',
