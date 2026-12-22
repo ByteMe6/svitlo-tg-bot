@@ -3,7 +3,7 @@
 // ремонтні попередження, сусідські питання (§10.9) та оновлення закріпленого
 // статусу (§10.10). Ідемпотентність через sent_notifications (БД).
 
-import { InlineKeyboard, type Bot } from 'grammy';
+import { InlineKeyboard, InputFile, type Bot } from 'grammy';
 import type { Pool } from 'pg';
 import { pollOnce, type ChainSuccess } from '../core/chain.js';
 import {
@@ -30,6 +30,8 @@ import { listAllUsers, getUser } from '../storage/users.js';
 import { recentNoPowerUsers, topStreetForQueue } from '../storage/deviations.js';
 import {
   loadSettings,
+  loadGroupSettings,
+  isGroupChatId,
   mergedQueues,
   queueTitle,
   labelDisplay,
@@ -46,6 +48,7 @@ import {
 // Етап 7: каталог текстів обираємо за мовою користувача (users.lang).
 import * as T from '../bot/texts.js';
 import { getT } from '../bot/locale.js';
+import { renderKyivDayImage } from './channel-image.js';
 import type { Source } from '../sources/types.js';
 import type { RepairsCache } from '../sources/zoe-repairs.js';
 
@@ -613,15 +616,27 @@ export class Watcher {
       try {
         const msgId = await getChatState<number>(this.deps.pool, chatId, 'statusMsg');
         if (!msgId) continue;
-        // «📌 Статус у закріпі» вимкнено тим, хто закріпив — не оновлюємо.
-        // Мову беремо в того, хто закріпив (fallback — uk).
+        // У групі — налаштування групи (chat_state 'settings'); у приватному —
+        // налаштування того, хто закріпив статус.
+        const scope = await getChatState<string>(this.deps.pool, chatId, 'statusScope');
+        const isGroup = scope ? scope === 'group' : isGroupChatId(chatId);
         let lang: 'uk' | 'ru' = 'uk';
-        const by = await getChatState<number>(this.deps.pool, chatId, 'statusMsgBy');
-        if (by) {
-          const user = await getUser(this.deps.pool, by);
-          const userSettings = loadSettings(user?.settings);
-          if (!userSettings.pinnedStatus) continue;
-          if (userSettings.lang) lang = userSettings.lang;
+        if (isGroup) {
+          const gs = loadGroupSettings(
+            await getChatState(this.deps.pool, chatId, 'settings'),
+          );
+          if (!gs.pinnedStatus) continue;
+          lang = gs.lang ?? 'uk';
+        } else {
+          // «📌 Статус у закріпі» вимкнено тим, хто закріпив — не оновлюємо.
+          // Мову беремо в того, хто закріпив (fallback — uk).
+          const by = await getChatState<number>(this.deps.pool, chatId, 'statusMsgBy');
+          if (by) {
+            const user = await getUser(this.deps.pool, by);
+            const userSettings = loadSettings(user?.settings);
+            if (!userSettings.pinnedStatus) continue;
+            if (userSettings.lang) lang = userSettings.lang;
+          }
         }
         let queue = await getChatState<QueueId>(this.deps.pool, chatId, 'statusQueue');
         if (!queue) {
@@ -637,7 +652,31 @@ export class Watcher {
           tomorrowRanges: tomorrowDay ? tomorrowDay.ranges[queue] ?? [] : null,
           updated,
         });
-        await this.deps.bot.api.editMessageText(chatId, msgId, text);
+        // Повідомлення-картинка (§9.15) — перемальовуємо, щоб пін показував
+        // актуальний графік; звичайний текст — редагуємо.
+        const isImage = (await getChatState<string>(this.deps.pool, chatId, 'statusImage')) === '1';
+        if (isImage) {
+          const ranges = todayDay?.ranges[queue] ?? [];
+          // Фінгерпринт картинки: змінився графік → перемальовуємо, інакше
+          // оновлюємо лише підпис (щоб не перезавантажувати PNG щохвилини).
+          const fp = `${queue}|${fingerprintRanges({ [queue]: ranges })}|${updated ?? ''}|${today}`;
+          const prevFp = await getChatState<string>(this.deps.pool, chatId, 'statusImageFp');
+          const caption = text.length <= 1024 ? { caption: text } : {};
+          if (prevFp !== fp) {
+            const png = this.renderStatusImage(queue, label, lang, today, updated, ranges);
+            const file = new InputFile(png, 'status.png');
+            await this.deps.bot.api.editMessageMedia(chatId, msgId, {
+              type: 'photo',
+              media: file,
+              ...caption,
+            });
+            await setChatState(this.deps.pool, chatId, 'statusImageFp', fp);
+          } else {
+            await this.deps.bot.api.editMessageCaption(chatId, msgId, caption);
+          }
+        } else {
+          await this.deps.bot.api.editMessageText(chatId, msgId, text);
+        }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         // Текст не змінився — Telegram error 400, ігноримо (§10.10).
@@ -651,6 +690,34 @@ export class Watcher {
         logger.debug({ err: msg, chatId }, 'оновлення статусу пропущено');
       }
     }
+  }
+
+  /** Картинка-графік для закріпленого статусу (§9.15). */
+  private renderStatusImage(
+    queue: QueueId,
+    label: string | null,
+    lang: 'uk' | 'ru',
+    today: string,
+    updated: string | null,
+    ranges: TimeRange[],
+  ): Buffer {
+    const t = getT(lang);
+    const subtitle = [
+      formatDateHuman(today, lang),
+      updated ? `${t.UPDATED_WORD} ${updated}` : null,
+      queueTitle(queue, [], lang),
+      label ? labelDisplay(label, lang) : null,
+    ]
+      .filter((x): x is string => !!x)
+      .join(' · ');
+    return renderKyivDayImage({
+      title:
+        lang === 'ru'
+          ? 'График отключений на сегодня'
+          : 'Графік відключень на сьогодні',
+      subtitle,
+      ranges: { [queue]: ranges },
+    });
   }
 
   private async sendReminder(

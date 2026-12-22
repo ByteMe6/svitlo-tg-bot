@@ -14,7 +14,7 @@ import {
 import { renderKyivDayImage } from '../notify/channel-image.js';
 import type { Pool } from 'pg';
 import type { Config } from '../config.js';
-import type { QueueId, DaySchedule } from '../model/types.js';
+import { fingerprintRanges, type QueueId, type DaySchedule } from '../model/types.js';
 import { KyivDirectory } from '../sources/kyiv-directory.js';
 import { parseKyivInlineQuery, pickBestHouse } from './kyiv-inline.js';
 import {
@@ -87,7 +87,14 @@ import {
   setAppState,
   setChatState,
 } from '../storage/notifications.js';
-import { loadSettings, labelDisplay, mergedQueues, queueTitle } from './settings.js';
+import {
+  loadSettings,
+  loadGroupSettings,
+  labelDisplay,
+  mergedQueues,
+  queueTitle,
+  type GroupSettings,
+} from './settings.js';
 import { posterPageUrl } from '../poster.js';
 import type { ScheduleService } from './schedule-service.js';
 import {
@@ -108,11 +115,14 @@ import {
   addressListKb,
   cardKb,
   deviationKb,
+  groupListKb,
+  groupSettingsKb,
   langPickKb,
   langSwitchKb,
   mainMenu,
   moreKb,
   notFoundKb,
+  parseGroupCallback,
   parseLabelCallback,
   pickKb,
   queueGridKb,
@@ -245,6 +255,84 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       at: new Date().toISOString(),
     };
     await setAppState(pool, 'knownGroups', groups);
+  }
+
+  // --- «👥 Групи»: налаштування груп (chat_state) ---------------------------------------
+
+  /** Відомі групи (app_state 'knownGroups'). */
+  async function knownGroups(): Promise<Record<string, { title: string; at: string }>> {
+    return (
+      (await getAppState<Record<string, { title: string; at: string }>>(pool, 'knownGroups')) ?? {}
+    );
+  }
+
+  /** Налаштування групи (chat_state: chat_id = id групи, key = 'settings'). */
+  async function groupSettingsOf(chatId: number): Promise<GroupSettings> {
+    return loadGroupSettings(await getChatState(pool, chatId, 'settings'));
+  }
+
+  /** Зберегти налаштування групи. */
+  async function saveGroupSettings(chatId: number, gs: GroupSettings): Promise<void> {
+    await setChatState(pool, chatId, 'settings', gs);
+  }
+
+  /** Редагуємо поточне повідомлення; якщо не вийде — надсилаємо нове. */
+  async function editOrReply(
+    ctx: Context,
+    text: string,
+    markup?: InlineKeyboard,
+  ): Promise<void> {
+    const extra = markup ? { reply_markup: markup } : undefined;
+    try {
+      await ctx.editMessageText(text, extra);
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      // Текст не змінився — нове повідомлення не потрібне.
+      if (/message is not modified/i.test(msg)) return;
+      logger.debug({ err: msg }, 'редагування екрана не вдалося');
+    }
+    await reply(ctx, text, extra);
+  }
+
+  /** Екран «👥 Групи» — список відомих груп. */
+  async function screenGroups(ctx: Context): Promise<void> {
+    const lang = await langOf(ctx);
+    const t = getT(lang);
+    const groups = await knownGroups();
+    const entries = Object.entries(groups).sort((a, b) =>
+      (b[1].at ?? '').localeCompare(a[1].at ?? ''),
+    );
+    if (entries.length === 0) {
+      await editOrReply(ctx, t.GROUPS_EMPTY);
+      return;
+    }
+    const list = entries.map(([chatId, g]) => ({
+      chatId,
+      title: g.title || t.GROUP_FALLBACK_TITLE(chatId),
+    }));
+    await editOrReply(ctx, t.GROUPS_SCREEN, groupListKb(list, lang));
+  }
+
+  /** Екран налаштувань однієї групи. */
+  async function screenGroupSettings(ctx: Context, chatId: number): Promise<void> {
+    const lang = await langOf(ctx);
+    const t = getT(lang);
+    const groups = await knownGroups();
+    const g = groups[String(chatId)];
+    const title = g?.title || t.GROUP_FALLBACK_TITLE(String(chatId));
+    const stored = await getChatState(pool, chatId, 'settings');
+    let gs = loadGroupSettings(stored);
+    // Нова група: мову беремо з мови того, хто відкрив налаштування.
+    if (!stored) {
+      gs = { ...gs, lang: lang === 'ru' ? 'ru' : 'uk' };
+      await saveGroupSettings(chatId, gs);
+    }
+    await editOrReply(
+      ctx,
+      t.groupSettingsText(title, chatId, gs),
+      groupSettingsKb(chatId, gs, lang),
+    );
   }
 
   async function readState(ctx: Context): Promise<BotState> {
@@ -803,11 +891,108 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     });
   }
 
+  /**
+   * Картинка-графік для закріпленого статусу (§9.15) + її фінгерпринт
+   * (engine перемальовуєме картинку, лише коли фінгерпринт змінився).
+   */
+  async function statusImage(
+    queue: QueueId,
+    label: string | null,
+    lang: 'uk' | 'ru' = 'uk',
+  ): Promise<{ png: Buffer; fp: string }> {
+    const t = getT(lang);
+    const day = await schedules.today();
+    const updated = schedules.updatedLabel(day);
+    const ranges = day?.ranges[queue] ?? [];
+    const date = day?.date ?? dateKyiv();
+    const subtitle = [
+      formatDateHuman(date, lang),
+      updated ? `${t.UPDATED_WORD} ${updated}` : null,
+      queueTitle(queue, [], lang),
+      label ? labelDisplay(label, lang) : null,
+    ]
+      .filter((x): x is string => !!x)
+      .join(' · ');
+    const png = renderKyivDayImage({
+      title:
+        lang === 'ru'
+          ? 'График отключений на сегодня'
+          : 'Графік відключень на сьогодні',
+      subtitle,
+      ranges: { [queue]: ranges },
+    });
+    const fp = `${queue}|${fingerprintRanges({ [queue]: ranges })}|${updated ?? ''}|${date}`;
+    return { png, fp };
+  }
+
+  /** Статус картинкою: підпис — текст статусу (ліміт caption — 1024 символи). */
+  async function sendStatusPhoto(
+    ctx: Context,
+    queue: QueueId,
+    label: string | null,
+    lang: 'uk' | 'ru',
+    caption: string,
+  ): Promise<{ msgId: number; fp: string }> {
+    const { png, fp } = await statusImage(queue, label, lang);
+    const file = new InputFile(png, `status-${queue}.png`);
+    const chatId = ctx.chat!.id;
+    if (caption.length <= 1024) {
+      const msg = await ctx.api.sendPhoto(chatId, file, { ...SILENT, caption });
+      return { msgId: msg.message_id, fp };
+    }
+    // Довгий текст — окремим повідомленням (підпис у caption не вміститься).
+    const msg = await ctx.api.sendPhoto(chatId, file, SILENT);
+    await reply(ctx, caption);
+    return { msgId: msg.message_id, fp };
+  }
+
+  /** Відпинити попереднє закріплене повідомлення статусу (best-effort). */
+  async function unpinTrackedStatus(ctx: Context): Promise<void> {
+    const chatId = ctx.chat?.id;
+    if (!chatId) return;
+    const oldId = await getChatState<number>(pool, chatId, 'statusMsg');
+    if (!oldId) return;
+    try {
+      await ctx.api.unpinChatMessage(chatId, oldId);
+    } catch (err) {
+      logger.debug({ err: String(err) }, 'unpinChatMessage пропущено');
+    }
+  }
+
+  /** Прибрати закріплене повідомлення-картинку (перемикач картинки вимкнено). */
+  async function dropTrackedPhoto(chatId: number): Promise<void> {
+    const isImage = await getChatState<string>(pool, chatId, 'statusImage');
+    if (isImage !== '1') return;
+    const msgId = await getChatState<number>(pool, chatId, 'statusMsg');
+    if (msgId) {
+      await bot.api.deleteMessage(chatId, msgId).catch(() => undefined);
+    }
+    await setChatState(pool, chatId, 'statusMsg', null);
+    await setChatState(pool, chatId, 'statusImage', '0');
+    await setChatState(pool, chatId, 'statusImageFp', null);
+  }
+
   bot.command('status', async (ctx) => {
     if (!chatAllowed(ctx) || !ctx.from || !ctx.chat) return;
     await ensureUser(pool, ctx.from.id);
     if (!isPrivate(ctx)) await trackGroup(ctx);
-    const lang = await langOf(ctx);
+    const user = await getUser(pool, ctx.from.id);
+    const userSettings = loadSettings(user?.settings);
+    // У групі — налаштування групи (§9.15), у приватному — налаштування
+    // користувача.
+    const gs = isPrivate(ctx) ? null : await groupSettingsOf(ctx.chat.id);
+    const lang: 'uk' | 'ru' = isPrivate(ctx)
+      ? userSettings.lang ?? 'uk'
+      : gs?.lang ?? 'uk';
+    const pinnedStatus = isPrivate(ctx)
+      ? userSettings.pinnedStatus
+      : gs?.pinnedStatus ?? true;
+    // Картинка має сенс лише для закріпленого статусу.
+    let pinnedImage = pinnedStatus
+      ? isPrivate(ctx)
+        ? userSettings.pinnedImage
+        : gs?.pinnedImage ?? true
+      : false;
     // У групі — черги чату (§9.17); у приваті — пріоритетна черга користувача.
     let target: { queue: QueueId; label: string | null } | null = null;
     if (isPrivate(ctx)) {
@@ -823,25 +1008,43 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       return;
     }
     const text = await statusBody(target.queue, target.label, lang);
-    const msg = await reply(ctx, text);
+    // Попереднє закріплене повідомлення — відпиніти, щоб не було двох (§9.15).
+    await unpinTrackedStatus(ctx);
+    let msgId: number;
+    let imageFp: string | null = null;
+    if (pinnedImage) {
+      try {
+        const photo = await sendStatusPhoto(ctx, target.queue, target.label, lang, text);
+        msgId = photo.msgId;
+        imageFp = photo.fp;
+      } catch (err) {
+        // Картинка не надіслалась — надсилаємо самий текст (§9.15).
+        logger.warn({ err: String(err) }, 'картинка статусу: не надіслано');
+        pinnedImage = false;
+        msgId = (await reply(ctx, text)).message_id;
+      }
+    } else {
+      msgId = (await reply(ctx, text)).message_id;
+    }
     // §10.10: зберігаємо повідомлення статусу для автооновлення.
     // «📌 Статус у закріпі» вимкнено — не піммо і не оновлюємо автоматично.
-    const user = await getUser(pool, ctx.from.id);
-    const settings = loadSettings(user?.settings);
-    if (settings.pinnedStatus) {
-      await setChatState(pool, ctx.chat.id, 'statusMsg', msg.message_id);
-      await setChatState(pool, ctx.chat.id, 'statusQueue', target.queue);
-      await setChatState(pool, ctx.chat.id, 'statusLabel', target.label);
-      await setChatState(pool, ctx.chat.id, 'statusMsgBy', ctx.from.id);
-      if (!isPrivate(ctx)) {
-        // §9.15: у групах — закріплюємо; якщо пін недоступний — повідомлення
-        // все одно оновлюється (§10.10).
-        try {
-          await ctx.api.pinChatMessage(ctx.chat.id, msg.message_id);
-        } catch (err) {
-          logger.debug({ err: String(err) }, 'pinChatMessage пропущено');
-        }
-      }
+    if (!pinnedStatus) {
+      await setChatState(pool, ctx.chat.id, 'statusMsg', null);
+      return;
+    }
+    await setChatState(pool, ctx.chat.id, 'statusMsg', msgId);
+    await setChatState(pool, ctx.chat.id, 'statusQueue', target.queue);
+    await setChatState(pool, ctx.chat.id, 'statusLabel', target.label);
+    await setChatState(pool, ctx.chat.id, 'statusMsgBy', ctx.from.id);
+    await setChatState(pool, ctx.chat.id, 'statusImage', pinnedImage ? '1' : '0');
+    await setChatState(pool, ctx.chat.id, 'statusImageFp', imageFp);
+    await setChatState(pool, ctx.chat.id, 'statusScope', isPrivate(ctx) ? 'private' : 'group');
+    // §9.15: закріплюємо — і в приватному чаті, і в групі; якщо пін
+    // недоступний — повідомлення все одно оновлюється (§10.10).
+    try {
+      await ctx.api.pinChatMessage(ctx.chat.id, msgId);
+    } catch (err) {
+      logger.debug({ err: String(err) }, 'pinChatMessage пропущено');
     }
   });
 
@@ -973,14 +1176,9 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
   bot.command('queues', async (ctx) => {
     if (!chatAllowed(ctx) || !ctx.from || !ctx.chat) return;
     const t = getT(await langOf(ctx));
-    // Етап 14/15: у Києві черги не обираються — група визначається за адресою.
-    if (kyivMode) {
-      await reply(ctx, t.KYIV_QUEUES_HINT);
-      return;
-    }
     if (isPrivate(ctx)) {
-      // §9.17 стосується чатів; у приваті — та сама підказка.
-      await reply(ctx, t.QUEUES_NOT_ADMIN);
+      // Етап 14/15: у приваті в Києві група визначається за адресою.
+      await reply(ctx, kyivMode ? t.KYIV_QUEUES_HINT : t.QUEUES_NOT_ADMIN);
       return;
     }
     await ensureUser(pool, ctx.from.id);
@@ -999,18 +1197,28 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     }
     const text = ctx.msg?.text ?? '';
     const args = text.replace(/^\/queues(?:@\w+)?/, '');
-    const found = [...new Set(args.match(/\d\.\d/g) ?? [])];
-    const qs = found.filter((q) => (ALL_QUEUES as string[]).includes(q)) as QueueId[];
+    // Київ: групи Yasno 'N.M' (1.1…60.1); ЗОЕ: 12 черг ГПВ.
+    const validKeys: string[] = kyivMode
+      ? Array.from({ length: 60 }, (_, i) => `${i + 1}.1`).concat(
+          [2, 4].flatMap((n) => [`${n}.2`]),
+        )
+      : [...ALL_QUEUES];
+    const found = [...new Set(args.match(/\d{1,2}\.\d/g) ?? [])];
+    const qs = found.filter((q) => validKeys.includes(q));
     if (qs.length === 0) {
       const current = await getChatState<QueueId[]>(pool, ctx.chat.id, 'queues');
       await reply(
         ctx,
-        current && current.length > 0 ? t.queuesDoneText(current) : t.QUEUES_FORMAT_HINT,
+        current && current.length > 0
+          ? kyivMode
+            ? t.kyivGroupsAddedLine(current)
+            : t.queuesDoneText(current)
+          : t.QUEUES_FORMAT_HINT,
       );
       return;
     }
     await setChatState(pool, ctx.chat.id, 'queues', qs);
-    await reply(ctx, t.queuesDoneText(qs));
+    await reply(ctx, kyivMode ? t.kyivGroupsAddedLine(qs) : t.queuesDoneText(qs));
   });
 
   // --- головне меню (§4.3, §9.2) ---------------------------------------------------------
@@ -1654,15 +1862,57 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       return;
     }
 
+    // --- «👥 Групи»: налаштування окремої групи (chat_state) ---------------------------
+
+    const gset = parseGroupCallback(data);
+    if (gset) {
+      await answer();
+      if (gset.action === 'list') {
+        await screenGroups(ctx);
+        return;
+      }
+      if (gset.action === 'back') {
+        await redrawSettings(ctx, userId, 'main');
+        return;
+      }
+      if (gset.action === 'open') {
+        await screenGroupSettings(ctx, gset.chatId);
+        return;
+      }
+      // Перемикач налаштування групи.
+      const gs = await groupSettingsOf(gset.chatId);
+      const next: GroupSettings =
+        gset.field === 'pinnedStatus'
+          ? { ...gs, pinnedStatus: !gs.pinnedStatus }
+          : { ...gs, pinnedImage: !gs.pinnedImage };
+      await saveGroupSettings(gset.chatId, next);
+      if (gset.field === 'pinnedImage' && !next.pinnedImage) {
+        // Картинку вимкнено — прибираємо закріплене фото статусу.
+        await dropTrackedPhoto(gset.chatId);
+      }
+      if (gset.field === 'pinnedStatus' && !next.pinnedStatus) {
+        // Статус у групі більше не оновлюється (§10.10).
+        await setChatState(pool, gset.chatId, 'statusMsg', null);
+      }
+      await screenGroupSettings(ctx, gset.chatId);
+      return;
+    }
+
     // --- Етап 6: Налаштування (§6.2–6.6) ------------------------------------------------
 
     // §6.2: головна сітка налаштувань. Тогли/цикли редагують те саме
-    // повідомлення; «Мої черги» — окреме нове повідомлення (§6.3).
+    // повідомлення; «Мои черги» — окреме нове повідомлення (§6.3).
     if (data.startsWith('set:')) {
       const item = data.slice(4);
       // Рішення №6: налаштування модульні — розділи notify / schedule / other.
       if (item.startsWith('sec:')) {
-        const sec = item.slice(4) as SettingsKbSection;
+        const sec = item.slice(4);
+        if (sec === 'groups') {
+          // «👥 Групи» — окремі налаштування груп (список груп).
+          await answer();
+          await screenGroups(ctx);
+          return;
+        }
         if (sec === 'notify' || sec === 'schedule' || sec === 'other') {
           await answer();
           await redrawSettings(ctx, userId, sec);
@@ -1723,6 +1973,14 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
           // §10.10: вимкнено — прибираємо особисте повідомлення статусу з
           // автооновлення (у групах керує engine через statusMsgBy).
           if (!next) await setChatState(pool, userId, 'statusMsg', null);
+          break;
+        }
+        case 'pinnedImage': {
+          // §9.15: картинка в закріпленому статусі.
+          const next = !settings.pinnedImage;
+          await patchSettings(pool, userId, { pinnedImage: next });
+          // Картинку вимкнено — прибираємо закріплене фото статусу.
+          if (!next) await dropTrackedPhoto(userId);
           break;
         }
         case 'cleanupOldChanges':
@@ -2065,6 +2323,12 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
         await reply(ctx, t.LANG_SCREEN, { reply_markup: langSwitchKb() });
         return;
       }
+      if (item === 'developer') {
+        // §9.11: довідка про розробника й проєкт (HTML-розмітка).
+        await answer();
+        await reply(ctx, t.MORE_DEVELOPER_TEXT, { parse_mode: 'HTML' });
+        return;
+      }
       if (item === 'stat') {
         // §9.11.1: статистика відключень за 7/30 днів для ваших черг.
         const { settings, queues } = await userQueues(ctx);
@@ -2223,6 +2487,14 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     }
 
     return next();
+  });
+
+  // Групи, куди додали бота, — одразу в список «Групи» налаштувань.
+  bot.on('my_chat_member', async (ctx) => {
+    const status = ctx.myChatMember?.new_chat_member?.status;
+    if (status === 'member' || status === 'administrator') {
+      await trackGroup(ctx).catch(() => undefined);
+    }
   });
 
   // --- §6.7: inline-режим (картки черги/будинку) ---------------------------------------

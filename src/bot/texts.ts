@@ -6,7 +6,7 @@
 // {…} — підстановки. Екранування для Markdown — escMd() на підстановках.
 
 import type { QueueId, TimeRange } from '../model/types.js';
-import { labelDisplay, type Settings } from './settings.js';
+import { labelDisplay, type GroupSettings, type Settings } from './settings.js';
 import { fromMinutes, fmtRanges, currentOutageStatus, type NowStatus } from './format.js';
 
 /** Екранування legacy-Markdown для підстановок у текстах. */
@@ -725,6 +725,7 @@ export function fmtOnOff(v: boolean): string {
 /** §9.10: головний екран «🔔 Налаштування» (одне повідомлення з сіткою §6.2). */
 export const SET_SEC_NOTIFY = '🔔 Сповіщення';
 export const SET_SEC_SCHEDULE = '🎨 Графік';
+export const SET_SEC_GROUPS = '👥 Групи';
 export const SET_SEC_OTHER = '⚙️ Інше';
 export const SET_SCHEDULE_IMAGE = 'Рисунок графіка';
 export type SettingsSection = 'main' | 'notify' | 'schedule' | 'other';
@@ -739,6 +740,7 @@ export function settingsText(s: Settings, section: SettingsSection = 'main'): st
 💡 Світло повернеться: ${fmtReturnReminder(s)}
 📊 Тижневий підсумок у неділю: ${fmtOnOff(s.weeklySummary)}
 📌 Статус у закріпленому повідомленні: ${fmtOnOff(s.pinnedStatus)}
+🖼 Картинка в закріпленому статусі: ${fmtOnOff(s.pinnedImage)}
 🔔 Звук про зміни графіка: ${fmtSoundMode(s.soundMode)}
 
 Натисніть кнопки, щоб змінити.`;
@@ -767,7 +769,47 @@ export function settingsText(s: Settings, section: SettingsSection = 'main'): st
 Оберіть розділ — усередині лише потрібні перемикачі:
 🔔 Сповіщення
 🎨 Графік
+👥 Групи
 ⚙️ Інше`;
+}
+
+// --- §9.10 «👥 Групи»: окремі налаштування груп (chat_state) ------------------------
+
+/** Заголовок розділу налаштувань груп. */
+export const GROUPS_TITLE = '👥 Групи';
+/** Екран списку груп. */
+export const GROUPS_SCREEN = `👥 Групи
+
+Тут — налаштування груп, де я працюю: чи закріплювати статус і показувати
+його картинкою-графіком.
+
+Оберіть групу 👇`;
+/** Список порожній (бот ще не бачив жодної групи). */
+export const GROUPS_EMPTY = `👥 Групи
+
+Поки я не знаю жодної групи. Додайте бота в чат будинку або надішліть там
+/status — і група з'явиться тут.`;
+/** Назва групи без заголовка. */
+export const GROUP_FALLBACK_TITLE = (chatId: string | number): string => `Група ${chatId}`;
+/** Перемикач статусу групи. */
+export const GROUP_SET_PINNED_STATUS = 'Статус у закріпленому повідомленні';
+/** Перемикач картинки статусу групи. */
+export const GROUP_SET_PINNED_IMAGE = 'Картинка в закріпленому статусі';
+
+/** Екран налаштувань однієї групи. */
+export function groupSettingsText(
+  title: string,
+  chatId: number,
+  gs: GroupSettings,
+): string {
+  return `👥 ${title}
+
+ID чату: ${chatId}
+
+📌 Статус у закріпленому повідомленні: ${fmtOnOff(gs.pinnedStatus)}
+🖼 Картинка в закріпленому статусі: ${fmtOnOff(gs.pinnedImage)}
+
+Натисніть кнопки, щоб змінити.`;
 }
 
 /** §9.10.1: екран «⏰ Нагадування». */
@@ -974,7 +1016,7 @@ export type MenuAction =
 
 // --- Підписи кнопок головного меню (§4.3; check/today/tomorrow — SIGNATURES) --
 export const MENU_BTN_ADDRESSES = '📍 Мої адреси';
-export const MENU_BTN_MAP = '🗺 Карта';
+export const MENU_BTN_MAP = '🗺 Мапа';
 export const MENU_BTN_SETTINGS = '🔔 Налаштування';
 export const MENU_BTN_SUPPORT = '💛 Підтримати';
 export const WHY_TITLE = '🔦 Чому немає світла?';
@@ -1001,6 +1043,11 @@ export const REM_PICK_NONE = 'Не треба';
 // --- §5.1: підтвердження підписки на черги -------------------------------------
 export function queuesAddedLine(qs: QueueId[]): string {
   return `✅ Черги ${qs.join(', ')} додано.`;
+}
+
+/** Київський режим: підтвердження вибору групи для чату. */
+export function kyivGroupsAddedLine(groups: string[]): string {
+  return `✅ Групи ${groups.join(', ')} додано.`;
 }
 
 // --- §9.11.4 / §4.4: кнопки екрана «поділитися» та списку адрес ----------------
@@ -1067,6 +1114,23 @@ export const MORE_HELP = '❓ Довідка';
 export const MORE_FEEDBACK = "✉️ Зворотній зв'язок";
 /** Кнопка «Розробник» у меню «Ще». */
 export const MORE_DEVELOPER = '👨‍💻 Розробник — @Samedy_y';
+/**
+ * Довідка про розробника й проєкт (HTML-розмітка; екранування не потрібне —
+ * у тексті немає спеціальних символів HTML).
+ */
+export const MORE_DEVELOPER_TEXT = `👨‍💻 <b>Розробник — @Samedy_y</b>
+
+💬 Telegram: <a href="https://t.me/Samedy_y">@Samedy_y</a>
+🌐 Сайт: <a href="https://samedy.xyz/">samedy.xyz</a>
+💻 GitHub: <a href="https://github.com/ByteMe6">github.com/ByteMe6</a>
+📦 Репозиторій: <a href="https://github.com/ByteMe6/svitlo-tg-bot">github.com/ByteMe6/svitlo-tg-bot</a>
+
+<b>Про проєкт</b>
+«Світло» — Telegram-бот, що стежить за графіками відключень ГПВ: нагадує
+перед відключенням, повідомляє, що саме змінилось у графіку, тримає закріплений
+статус «є світло чи ні» та показує карту відключень.
+
+Питання й пропозиції — @Samedy_y 🤝`;
 /** Донат зірками: сума в кнопці. */
 export const DONATE_STARS = [25, 50, 100, 250];
 export function DONATE_BTN(stars: number): string {
@@ -1091,6 +1155,8 @@ export const SET_QUIET_DAYS = 'Спокійні дні';
 export const SET_RETURN = 'Світло повернеться';
 export const SET_WEEKLY = 'Тижневий підсумок';
 export const SET_PINNED = 'Статус у закріпі';
+/** Перемикач картинки в закріпленому статусі (§9.15). */
+export const SET_PINNED_IMAGE = 'Картинка в закріпленому статусі';
 export const SET_SOUND = 'Звук';
 export const SET_CLEANUP = 'Старі зміни';
 export const SET_NEIGHBORS = 'Питання від сусідів';

@@ -10,7 +10,7 @@ import { KyivDirectory } from '../sources/kyiv-directory.js';
 import { kyivGroupKey, type KyivAddressItem } from '../sources/kyiv-yasno.js';
 import { addDays, dateKyiv, hhmmKyiv } from '../core/time.js';
 import { logger } from '../logger.js';
-import { renderHomePage, renderMapPage } from './pages.js';
+import { renderHomePage, renderMapPage, serializeDaySchedule } from './pages.js';
 import { createPublicMapRouter } from '../api/map-public.js';
 import type { TimeRange } from '../model/types.js';
 
@@ -41,6 +41,30 @@ app.get('/healthz', async (_req: Request, res: Response) => {
     res.json({ status: 'ok', db: 'up' });
   } catch {
     res.status(503).json({ status: 'degraded', db: 'down' });
+  }
+});
+
+// Живі дані для оновлення лічильників і бейджів без перезавантаження сторінки.
+// Маршрут оголошено до загального /api-роутера карти, щоб він не перехоплював запит.
+app.get('/api/day', async (_req: Request, res: Response) => {
+  try {
+    const todayDate = dateKyiv();
+    const [today, tomorrow] = await Promise.all([
+      loadDaySchedule(pool, todayDate),
+      loadDaySchedule(pool, addDays(todayDate, 1)),
+    ]);
+    res.set('Cache-Control', 'no-cache');
+    res.json({
+      today: serializeDaySchedule(today),
+      tomorrow: serializeDaySchedule(tomorrow),
+    });
+  } catch (err) {
+    logger.error({ err: String(err) }, 'сайт: помилка API графіків дня');
+    res.status(502).set('Cache-Control', 'no-store').json({
+      today: null,
+      tomorrow: null,
+      error: 'schedule_unavailable',
+    });
   }
 });
 

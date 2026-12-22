@@ -8,7 +8,7 @@ import {
 } from 'grammy';
 import type { QueueId } from '../model/types.js';
 import type { SavedAddress } from '../storage/addresses.js';
-import { labelDisplay, type Settings } from './settings.js';
+import { labelDisplay, type GroupSettings, type Settings } from './settings.js';
 import { getT } from './locale.js';
 import { DONATE_STARS } from './texts.js';
 
@@ -176,7 +176,8 @@ export function moreKb(supportUrl: string, lang: 'uk' | 'ru' = 'uk'): InlineKeyb
     .row()
     .text(t.LANG_BTN, 'more:lang')
     .row()
-    .url(t.MORE_DEVELOPER, 'https://t.me/Samedy_y');
+    // «Розробник» — callback (довідка про розробника й проєкт), не URL-кнопка.
+    .text(t.MORE_DEVELOPER, 'more:developer');
   void supportUrl;
   return kb;
 }
@@ -227,6 +228,8 @@ export function settingsKb(
       .text(toggleLabel('📊', t.SET_WEEKLY, s.weeklySummary), 'set:weeklySummary')
       .text(toggleLabel('📌', t.SET_PINNED, s.pinnedStatus), 'set:pinnedStatus')
       .row()
+      .text(toggleLabel('🖼', t.SET_PINNED_IMAGE, s.pinnedImage), 'set:pinnedImage')
+      .row()
       .text(`🔔 ${t.SET_SOUND}: ${t.fmtSoundMode(s.soundMode)}`, 'set:sound')
       .row()
       .text(t.BACK_BTN, 'set:back');
@@ -257,14 +260,26 @@ export function settingsKb(
     .text(t.SET_SEC_NOTIFY, 'set:sec:notify')
     .text(t.SET_SEC_SCHEDULE, 'set:sec:schedule')
     .row()
+    .text(t.SET_SEC_GROUPS, 'set:sec:groups')
     .text(t.SET_SEC_OTHER, 'set:sec:other')
+    .row()
     .text(t.LANG_BTN, 'more:lang');
 }
 
 /** Розділ налаштувань, у якому живе перемикач (для перемальовки). */
 export function settingsSectionOf(item: string): SettingsKbSection {
   if (
-    ['reminders', 'quiet', 'morningBrief', 'quietDays', 'return', 'weeklySummary', 'pinnedStatus', 'sound'].includes(item)
+    [
+      'reminders',
+      'quiet',
+      'morningBrief',
+      'quietDays',
+      'return',
+      'weeklySummary',
+      'pinnedStatus',
+      'pinnedImage',
+      'sound',
+    ].includes(item)
   ) {
     return 'notify';
   }
@@ -275,6 +290,78 @@ export function settingsSectionOf(item: string): SettingsKbSection {
   }
   if (item === 'queues') return 'other';
   return 'main';
+}
+
+// --- «👥 Групи»: окремі налаштування груп (chat_state) --------------------------------
+
+/** Поля налаштувань групи, які перемикаються кнопками. */
+export type GroupSettingField = 'pinnedStatus' | 'pinnedImage';
+
+/** Розбір callback-а налаштувань групи: `gset:list|open|toggle|back`. */
+export type GroupCallback =
+  | { action: 'list' }
+  | { action: 'back' }
+  | { action: 'open'; chatId: number }
+  | { action: 'toggle'; chatId: number; field: GroupSettingField };
+
+/**
+ * Розбір callback-а налаштувань групи. Callback має бути коротким (<64 байт),
+ * тому id групи передається числом: `gset:toggle:-1001234567890:pinnedStatus`.
+ */
+export function parseGroupCallback(data: string): GroupCallback | null {
+  if (!data.startsWith('gset:')) return null;
+  const rest = data.slice('gset:'.length);
+  if (rest === 'list') return { action: 'list' };
+  if (rest === 'back') return { action: 'back' };
+  const parts = rest.split(':');
+  if (parts[0] === 'open' && parts.length === 2) {
+    const chatId = Number(parts[1]);
+    if (!Number.isInteger(chatId) || chatId === 0) return null;
+    return { action: 'open', chatId };
+  }
+  if (parts[0] === 'toggle' && parts.length === 3) {
+    const chatId = Number(parts[1]);
+    if (!Number.isInteger(chatId) || chatId === 0) return null;
+    const field = parts[2];
+    if (field !== 'pinnedStatus' && field !== 'pinnedImage') return null;
+    return { action: 'toggle', chatId, field };
+  }
+  return null;
+}
+
+/** Список відомих груп: кнопка на групу + «⬅️ Назад» до налаштувань. */
+export function groupListKb(
+  groups: { chatId: string; title: string }[],
+  lang: 'uk' | 'ru' = 'uk',
+): InlineKeyboard {
+  const t = getT(lang);
+  const kb = new InlineKeyboard();
+  for (const g of groups) {
+    kb.text(g.title || t.GROUP_FALLBACK_TITLE(g.chatId), `gset:open:${g.chatId}`).row();
+  }
+  kb.text(t.BACK_BTN, 'set:back');
+  return kb;
+}
+
+/** Екран налаштувань однієї групи: два перемикачі + «⬅️ Назад» до списку. */
+export function groupSettingsKb(
+  chatId: number,
+  gs: GroupSettings,
+  lang: 'uk' | 'ru' = 'uk',
+): InlineKeyboard {
+  const t = getT(lang);
+  return new InlineKeyboard()
+    .text(
+      toggleLabel('📌', t.GROUP_SET_PINNED_STATUS, gs.pinnedStatus),
+      `gset:toggle:${chatId}:pinnedStatus`,
+    )
+    .row()
+    .text(
+      toggleLabel('🖼', t.GROUP_SET_PINNED_IMAGE, gs.pinnedImage),
+      `gset:toggle:${chatId}:pinnedImage`,
+    )
+    .row()
+    .text(t.BACK_BTN, 'gset:list');
 }
 
 /**

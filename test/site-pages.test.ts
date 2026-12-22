@@ -7,6 +7,7 @@ import {
   fmtRangesText,
   renderHomePage,
   renderMapPage,
+  serializeDaySchedule,
   sortGroupKeys,
 } from '../src/site/pages.js';
 import type { DaySchedule } from '../src/model/types.js';
@@ -39,6 +40,18 @@ describe('site pages helpers', () => {
     expect(fmtRangesText([])).toBe('відключень немає');
     expect(fmtRangesText([{ start: '08:00', end: '12:00' }])).toBe('08:00–12:00');
   });
+
+  it('serializeDaySchedule готує детерміноване JSON для /api/day', () => {
+    expect(serializeDaySchedule(day)).toEqual({
+      date: '2026-12-22',
+      updatedAt: '20:45',
+      ranges: day.ranges,
+      cancelled: {},
+      source: 'kyiv_yasno',
+      fetchedAt: '2026-12-22T20:45:00.000Z',
+    });
+    expect(serializeDaySchedule(null)).toBeNull();
+  });
 });
 
 describe('renderHomePage', () => {
@@ -53,6 +66,7 @@ describe('renderHomePage', () => {
 
   it('показує всі групи діаграмою з часом і посиланням на бота', () => {
     expect(html).toContain('Графік на 22 грудня 2026');
+    expect(html).toContain('⚡ Графік відключень на сьогодні');
     expect(html).toContain('Група 2.1');
     expect(html).toContain('Група 20.1');
     expect(html).toContain('12:00–24:00');
@@ -74,6 +88,42 @@ describe('renderHomePage', () => {
     });
     expect(bad).toContain('Графік на сьогодні ще не опубліковано');
   });
+
+  it('будує дві колонки для 60 груп і живе оновлення без перезавантаження', () => {
+    const ranges = Object.fromEntries(
+      Array.from({ length: 60 }, (_, i) => [`${i + 1}.1`, []]),
+    );
+    const many = renderHomePage({
+      botUsername: 'CheckEnergyKyivBot',
+      channelUrl: 'https://t.me/checkEnergy_Kyiv',
+      today: { ...day, ranges },
+      tomorrow: null,
+      nowHhmm: '10:00',
+      nowDate: '2026-12-22',
+    });
+    expect(many).toContain('schedule-grid cols-2');
+    expect(many.match(/class="schedule-column"/g)).toHaveLength(2);
+    expect(many).toContain('>00</span>');
+    expect(many).toContain('>03</span>');
+    expect(many).toContain('>24</span>');
+    expect(many).toContain("fetch('/api/day'");
+    expect(many).toContain('60000');
+    expect(many).toContain('id="groupSearch"');
+    expect(many).toContain('Груп без відключень: 60');
+  });
+
+  it('для невеликої кількості груп лишає одну колонку', () => {
+    const small = renderHomePage({
+      botUsername: 'CheckEnergyKyivBot',
+      channelUrl: 'https://t.me/checkEnergy_Kyiv',
+      today: day,
+      tomorrow: null,
+      nowHhmm: '10:00',
+      nowDate: '2026-12-22',
+    });
+    expect(small).toContain('schedule-grid cols-1');
+    expect(small.match(/class="schedule-column"/g)).toHaveLength(1);
+  });
 });
 
 describe('renderMapPage', () => {
@@ -85,5 +135,13 @@ describe('renderMapPage', () => {
     expect(html).toContain('/api/map/search?q=');
     expect(html).toContain('/api/map/schedule');
     expect(html).toContain('t.me/CheckEnergyKyivBot');
+  });
+
+  it('має адаптивні стилі для вузьких екранів', () => {
+    const html = renderMapPage({ botUsername: 'CheckEnergyKyivBot' });
+    expect(html).toContain('width:100%;max-width:100%;min-width:0;padding:12px');
+    expect(html).toContain('overflow-wrap:anywhere');
+    expect(html).toContain('@media(max-width:560px)');
+    expect(html).toContain('name="viewport"');
   });
 });

@@ -75,6 +75,18 @@ type SearchItem = {
   groupKey: string;
 };
 
+/** Leaflet не повинен отримувати NaN, Infinity або координати поза допустимим діапазоном. */
+function hasValidCoordinates(lat: number, lng: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180
+  );
+}
+
 function outageAt(ranges: TimeRange[], minute: number): boolean {
   for (const r of ranges) {
     if (minute >= hhmmToMin(r.start) && minute < hhmmToMin(r.end)) return true;
@@ -157,12 +169,14 @@ export default function MapView({ lang, botUsername }: Props) {
     window.addEventListener('resize', invalidate);
     window.addEventListener('orientationchange', invalidate);
     window.visualViewport?.addEventListener('resize', invalidate);
+    window.visualViewport?.addEventListener('scroll', invalidate);
     return () => {
       window.clearTimeout(t);
       ro?.disconnect();
       window.removeEventListener('resize', invalidate);
       window.removeEventListener('orientationchange', invalidate);
       window.visualViewport?.removeEventListener('resize', invalidate);
+      window.visualViewport?.removeEventListener('scroll', invalidate);
       map.remove();
       mapRef.current = null;
       layerRef.current = null;
@@ -337,7 +351,12 @@ export default function MapView({ lang, botUsername }: Props) {
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error('search'))))
         .then((j: { items?: SearchItem[] }) => {
           if (seq !== seqRef.current) return;
-          setResults(j.items ?? []);
+          // Адреси без групи та з битими координатами не робимо клікабельними.
+          setResults(
+            (j.items ?? []).filter(
+              (it) => Boolean(it.groupKey) && hasValidCoordinates(it.lat, it.lng),
+            ),
+          );
         })
         .catch(() => {
           if (seq === seqRef.current) setResults([]);
@@ -350,6 +369,7 @@ export default function MapView({ lang, botUsername }: Props) {
   }, [query]);
 
   const pickResult = useCallback((it: SearchItem) => {
+    if (!it.groupKey || !hasValidCoordinates(it.lat, it.lng)) return;
     hapticSelection();
     const p: MapPoint = {
       id: `${it.street}|${it.house}|${it.lat}|${it.lng}`,
@@ -382,10 +402,7 @@ export default function MapView({ lang, botUsername }: Props) {
   );
 
   const statusOf = useCallback(
-    (group: string, min: number): { cls: 'out' | 'power' | 'unknown'; text: string; hint: string } => {
-      if (!group) {
-        return { cls: 'unknown', text: `⚪ ${d.mapQueueUnknown}`, hint: '' };
-      }
+    (group: string, min: number): { cls: 'out' | 'power'; text: string; hint: string } => {
       const ranges = rangesOf(group);
       const end = currentOutageEnd(ranges, min);
       if (end !== null) {
@@ -453,9 +470,11 @@ export default function MapView({ lang, botUsername }: Props) {
     let drawn = 0;
     for (const p of points.values()) {
       if (drawn >= MAX_MARKERS) break;
+      // Сірі точки з невідомою групою та биті координати взагалі не малюємо.
+      if (!p.group || !hasValidCoordinates(p.lat, p.lng)) continue;
       const ranges = rangesOf(p.group);
-      const cls = !p.group ? 'unknown' : outageAt(ranges, mapMinute) ? 'out' : 'power';
-      const color = cls === 'out' ? '#ef4444' : cls === 'power' ? '#22c55e' : '#94a3b8';
+      const cls = outageAt(ranges, mapMinute) ? 'out' : 'power';
+      const color = cls === 'out' ? '#ef4444' : '#22c55e';
       const isSel = selected?.id === p.id;
       const marker = L.circleMarker([p.lat, p.lng], {
         renderer,
@@ -476,8 +495,8 @@ export default function MapView({ lang, botUsername }: Props) {
     }
   }, [points, mapMinute, selected, rangesOf]);
 
-  const selectedStatus = selected ? statusOf(selected.group, minute) : null;
-  const selectedRanges = selected ? rangesOf(selected.group) : [];
+  const selectedStatus = selected?.group ? statusOf(selected.group, minute) : null;
+  const selectedRanges = selected?.group ? rangesOf(selected.group) : [];
 
   return (
     <div className="map-screen map-kyiv map-live">

@@ -6,7 +6,7 @@
 // (тег git: zoe-texts-backup-2026-12-21).
 
 import type { QueueId, TimeRange } from '../model/types.js';
-import { labelDisplay, type Settings } from './settings.js';
+import { labelDisplay, type GroupSettings, type Settings } from './settings.js';
 import { fromMinutes, fmtRanges } from './format.js';
 
 /** Екранування legacy-Markdown для підстановок у текстах. */
@@ -704,6 +704,7 @@ export function fmtOnOff(v: boolean): string {
 /** §9.10: головний екран «🔔 Настройки» (одне повідомлення з сіткою §6.2). */
 export const SET_SEC_NOTIFY = '🔔 Уведомления';
 export const SET_SEC_SCHEDULE = '🎨 График';
+export const SET_SEC_GROUPS = '👥 Группы';
 export const SET_SEC_OTHER = '⚙️ Прочее';
 export const SET_SCHEDULE_IMAGE = 'Картинка графика';
 export type SettingsSection = 'main' | 'notify' | 'schedule' | 'other';
@@ -718,6 +719,7 @@ export function settingsText(s: Settings, section: SettingsSection = 'main'): st
 💡 Свет вернётся: ${fmtReturnReminder(s)}
 📊 Итоги недели в воскресенье: ${fmtOnOff(s.weeklySummary)}
 📌 Статус в закреплённом сообщении: ${fmtOnOff(s.pinnedStatus)}
+🖼 Картинка в закреплённом статусе: ${fmtOnOff(s.pinnedImage)}
 🔔 Звук об изменениях графика: ${fmtSoundMode(s.soundMode)}
 
 Нажмите кнопки, чтобы изменить.`;
@@ -746,7 +748,47 @@ export function settingsText(s: Settings, section: SettingsSection = 'main'): st
 Выберите раздел — внутри только нужные переключатели:
 🔔 Уведомления
 🎨 График
+👥 Группы
 ⚙️ Прочее`;
+}
+
+// --- §9.10 «👥 Группы»: отдельные настройки групп (chat_state) ------------------------
+
+/** Заголовок раздела настроек групп. */
+export const GROUPS_TITLE = '👥 Группы';
+/** Экран списка групп. */
+export const GROUPS_SCREEN = `👥 Группы
+
+Здесь — настройки групп, где я работаю: закреплять ли статус и показывать ли
+его картинкой-графиком.
+
+Выберите группу 👇`;
+/** Список пуст (бот ещё не видел ни одной группы). */
+export const GROUPS_EMPTY = `👥 Группы
+
+Пока я не знаю ни одной группы. Добавьте бота в чат дома или отправьте там
+/status — и группа появится здесь.`;
+/** Название группы без заголовка. */
+export const GROUP_FALLBACK_TITLE = (chatId: string | number): string => `Группа ${chatId}`;
+/** Переключатель статуса группы. */
+export const GROUP_SET_PINNED_STATUS = 'Статус в закреплённом сообщении';
+/** Переключатель картинки статуса группы. */
+export const GROUP_SET_PINNED_IMAGE = 'Картинка в закреплённом статусе';
+
+/** Экран настроек одной группы. */
+export function groupSettingsText(
+  title: string,
+  chatId: number,
+  gs: GroupSettings,
+): string {
+  return `👥 ${title}
+
+ID чата: ${chatId}
+
+📌 Статус в закреплённом сообщении: ${fmtOnOff(gs.pinnedStatus)}
+🖼 Картинка в закреплённом статусе: ${fmtOnOff(gs.pinnedImage)}
+
+Нажмите кнопки, чтобы изменить.`;
 }
 
 /** §9.10.1: екран «⏰ Напоминания». */
@@ -982,6 +1024,11 @@ export function queuesAddedLine(qs: QueueId[]): string {
   return `✅ Очереди ${qs.join(', ')} добавлены.`;
 }
 
+/** Киевский режим: подтверждение выбора группы для чата. */
+export function kyivGroupsAddedLine(groups: string[]): string {
+  return `✅ Группы ${groups.join(', ')} добавлены.`;
+}
+
 // --- §9.11.4 / §4.4: кнопки екрана «поділитися» та списку адрес ----------------
 export const POSTER_BTN = '🖨 Объявление для подъезда';
 export const SEND_CHAT_BTN = '📨 Отправить график в чат';
@@ -1045,6 +1092,23 @@ export const MORE_HELP = '❓ Справка';
 export const MORE_FEEDBACK = '✉️ Обратная связь';
 /** Кнопка «Разработчик» в меню «Ещё». */
 export const MORE_DEVELOPER = '👨‍💻 Разработчик — @Samedy_y';
+/**
+ * Справка о разработчике и проекте (HTML-разметка; экранирование не нужно —
+ * в тексте нет специальных символов HTML).
+ */
+export const MORE_DEVELOPER_TEXT = `👨‍💻 <b>Разработчик — @Samedy_y</b>
+
+💬 Telegram: <a href="https://t.me/Samedy_y">@Samedy_y</a>
+🌐 Сайт: <a href="https://samedy.xyz/">samedy.xyz</a>
+💻 GitHub: <a href="https://github.com/ByteMe6">github.com/ByteMe6</a>
+📦 Репозиторий: <a href="https://github.com/ByteMe6/svitlo-tg-bot">github.com/ByteMe6/svitlo-tg-bot</a>
+
+<b>О проекте</b>
+«Свет» — Telegram-бот, который следит за графиками отключений ГПВ: напоминает
+перед отключением, сообщает, что именно изменилось в графике, держит
+закреплённый статус «есть свет или нет» и показывает карту отключений.
+
+Вопросы и предложения — @Samedy_y 🤝`;
 /** Донат звёздами: сумма в кнопке. */
 export const DONATE_STARS = [25, 50, 100, 250];
 export function DONATE_BTN(stars: number): string {
@@ -1069,6 +1133,8 @@ export const SET_QUIET_DAYS = 'Тихие дни';
 export const SET_RETURN = 'Свет вернётся';
 export const SET_WEEKLY = 'Итоги недели';
 export const SET_PINNED = 'Статус в закрепе';
+/** Переключатель картинки в закреплённом статусе (§9.15). */
+export const SET_PINNED_IMAGE = 'Картинка в закреплённом статусе';
 export const SET_SOUND = 'Звук';
 export const SET_CLEANUP = 'Старые изменения';
 export const SET_NEIGHBORS = 'Вопросы от соседей';

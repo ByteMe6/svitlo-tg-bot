@@ -855,12 +855,18 @@ body {
   right: 8px;
   z-index: 500;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: flex-start;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .map-back {
   flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
   background: var(--bg2);
   border: 1px solid var(--sep);
   color: var(--text);
@@ -869,17 +875,25 @@ body {
 .map-search {
   position: relative;
   flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .map-search input {
+  display: block;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   box-sizing: border-box;
+  margin: 0;
   padding: 8px 12px;
   border-radius: 10px;
   border: 1px solid var(--sep);
   background: var(--bg2);
   color: var(--text);
+  font-family: inherit;
   font-size: 14px;
+  line-height: 1.4;
 }
 
 .map-suggest {
@@ -887,6 +901,10 @@ body {
   top: 100%;
   left: 0;
   right: 0;
+  box-sizing: border-box;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
   margin: 4px 0 0;
   padding: 4px;
   list-style: none;
@@ -894,13 +912,21 @@ body {
   border: 1px solid var(--sep);
   border-radius: 10px;
   max-height: 240px;
+  max-height: min(240px, 50dvh);
   overflow-y: auto;
+  overflow-x: hidden;
+  overflow-wrap: anywhere;
 }
 
 .map-suggest button {
   display: block;
+  box-sizing: border-box;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
   background: none;
   border: none;
   color: var(--text);
@@ -1009,11 +1035,6 @@ body {
 
 .map-status.out {
   color: var(--danger);
-  font-weight: 600;
-}
-
-.map-status.unknown {
-  color: var(--hint);
   font-weight: 600;
 }
 
@@ -1280,16 +1301,41 @@ body {
   z-index: 0;
 }
 
-/* Пошук і кнопка «назад» — поверх карти */
+/* Пошук і кнопка «назад» — поверх карти, з урахуванням safe-area */
 .map-live .map-top {
   position: absolute;
-  top: 8px;
-  left: 8px;
-  right: 8px;
+  top: max(8px, env(safe-area-inset-top, 0px));
+  left: 0;
+  right: 0;
   z-index: 700;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding-left: max(8px, env(safe-area-inset-left, 0px));
+  padding-right: max(8px, env(safe-area-inset-right, 0px));
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.map-live .map-back {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-live .map-search {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .map-live .map-search input {
+  min-width: 0;
+  max-width: 100%;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
 }
 
@@ -1297,38 +1343,60 @@ body {
   z-index: 750;
 }
 
-/* Легенда кольорів у лівому верхньому куті під пошуком */
-.map-legend {
+/* Легенда лише з двома статусами; пігулки переносяться на вузьких екранах */
+.map-live .map-legend {
   position: absolute;
-  top: 62px;
-  left: 10px;
+  top: 64px;
+  left: max(10px, env(safe-area-inset-left, 0px));
+  right: 64px;
   z-index: 650;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 6px;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
   font-size: 12px;
   pointer-events: none;
 }
 
-.map-legend span {
+.map-live .map-legend span {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
   padding: 4px 8px;
   border-radius: 999px;
   background: rgba(15, 17, 21, 0.85);
   border: 1px solid var(--sep);
   backdrop-filter: blur(4px);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.map-legend .legend-on {
+.map-live .map-legend .legend-on {
   color: #86efac;
 }
 
-.map-legend .legend-off {
+.map-live .map-legend .legend-off {
   color: #fca5a5;
 }
 
 /* Зум Leaflet — під пошуком праворуч */
 .map-live .leaflet-top {
-  top: 56px;
+  top: 60px;
+  max-width: 100%;
+}
+
+.map-live .leaflet-right {
+  max-width: 100%;
+}
+
+.map-live .leaflet-control-zoom {
+  box-sizing: border-box;
+  max-width: calc(100% - 16px);
+  margin-right: max(8px, env(safe-area-inset-right, 0px));
 }
 
 .map-live .leaflet-control-attribution {
@@ -1342,19 +1410,28 @@ body {
   color: #9ca3af;
 }
 
-/* Нижній лист: список будинків і картка обраного будинку */
+/* Нижній лист: завжди в межах вікна, а вміст скролиться всередині */
 .map-live .kyiv-body.kyiv-sheet {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 600;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
   max-width: 720px;
+  max-width: min(720px, 100%);
   max-height: 44vh;
+  max-height: min(44dvh, calc(100dvh - 80px - env(safe-area-inset-top, 0px)));
   overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   margin: 0 auto;
   padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(12px, env(safe-area-inset-left, 0px));
+  padding-right: max(12px, env(safe-area-inset-right, 0px));
   background: rgba(23, 26, 33, 0.96);
   border-top: 1px solid var(--sep);
   border-radius: 16px 16px 0 0;
@@ -1362,20 +1439,71 @@ body {
   backdrop-filter: blur(6px);
 }
 
-.map-live .map-footer-note {
-  margin: 4px 0;
+.map-live .kyiv-sheet > * {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
 }
 
+.map-live .map-footer-note {
+  max-width: 100%;
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+/* Картка є частиною листа, а не абсолютно позиціонованим елементом поверх нього */
 .map-live .map-house-card {
-  margin-top: 4px;
+  position: relative;
+  inset: auto;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.map-live .map-house-head > strong,
+.map-live .map-house-row > span,
+.map-live .chips-hint,
+.map-live .error-banner > span {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.map-live .map-house-head .btn {
+  flex: 0 0 auto;
+}
+
+.map-live .map-house-row,
+.map-live .map-play-row,
+.map-live .map-house-btns,
+.map-live .error-banner {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.map-live .map-house-btns .btn,
+.map-live .map-play-row .btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Мапа завжди в межах вікна (у т.ч. Telegram desktop / поворот екрана) */
 .map-screen.map-live {
-  width: 100vw;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   height: 100vh;
   height: 100dvh;
-  max-width: 100%;
+  overflow-x: hidden;
+  overflow-y: hidden;
 }
 
 .map-live .map-canvas,
@@ -1394,4 +1522,53 @@ body {
 
 .map-live .leaflet-bar a:hover {
   background: var(--bg);
+}
+
+/* Вузькі телефони: зменшуємо другорядні підписи й не даємо рядкам вилізти за екран */
+@media (max-width: 360px) {
+  .map-live .map-legend {
+    gap: 4px;
+    font-size: 11px;
+  }
+
+  .map-live .map-legend span {
+    padding: 3px 6px;
+  }
+
+  .map-live .kyiv-body.kyiv-sheet {
+    gap: 8px;
+    padding-top: 10px;
+  }
+
+  .map-live .map-house-card {
+    padding: 10px;
+  }
+
+  .map-live .map-house-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .map-live .map-footer-note {
+    display: none;
+  }
+}
+
+/* Якщо «назад» і пошук перенеслися на другий рядок, опускаємо плаваючі елементи */
+@media (max-width: 280px) {
+  .map-live .map-legend {
+    top: 108px;
+    right: 52px;
+    max-width: 100%;
+  }
+
+  .map-live .leaflet-top {
+    top: 104px;
+  }
+}
+
+@media (max-height: 500px) {
+  .map-live .map-footer-note {
+    display: none;
+  }
 }

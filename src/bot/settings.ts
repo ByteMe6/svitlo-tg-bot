@@ -19,6 +19,8 @@ export type Settings = {
   quietDays: boolean;
   weeklySummary: boolean;
   pinnedStatus: boolean;
+  /** Картинка-графік у закріпленому статусі (§9.15). */
+  pinnedImage: boolean;
   neighborQuestions: boolean;
   changeButtons: boolean;
   scheduleView: 1 | 2 | 3;
@@ -41,12 +43,52 @@ export const DEFAULT_SETTINGS: Settings = {
   quietDays: true,
   weeklySummary: true,
   pinnedStatus: true,
+  pinnedImage: true,
   neighborQuestions: true,
   changeButtons: false,
   scheduleView: 1,
   notifyScheduleChanges: true,
   scheduleImage: true,
 };
+
+/**
+ * Налаштування окремої групи (chat_state: chat_id = id групи, key = 'settings').
+ * Це НЕ налаштування користувача — окремий тип, бо керується групою, а не
+ * особистим акаунтом (див. loadGroupSettings).
+ */
+export type GroupSettings = {
+  /** Закріплювати статус у групі та оновлювати його автоматично. */
+  pinnedStatus: boolean;
+  /** Надсилати статус картинкою-графіком. */
+  pinnedImage: boolean;
+  /** Мова статусів групи; null — типово 'uk'. */
+  lang: 'uk' | 'ru' | null;
+};
+
+export const DEFAULT_GROUP_SETTINGS: GroupSettings = {
+  pinnedStatus: true,
+  pinnedImage: true,
+  lang: null,
+};
+
+/** Значення з JSON зливаються поверх дефолтів налаштувань групи. */
+export function loadGroupSettings(json: unknown): GroupSettings {
+  const out: GroupSettings = { ...DEFAULT_GROUP_SETTINGS };
+  if (typeof json !== 'object' || json === null) return out;
+  const src = json as Record<string, unknown>;
+  if (typeof src.pinnedStatus === 'boolean') out.pinnedStatus = src.pinnedStatus;
+  if (typeof src.pinnedImage === 'boolean') out.pinnedImage = src.pinnedImage;
+  if (src.lang === 'uk' || src.lang === 'ru') out.lang = src.lang;
+  return out;
+}
+
+/**
+ * Telegram: id груп/супергруп від'ємні, приватних чатів — додатні.
+ * Допомагає відрізнити приватний статус від групового (напр. в engine).
+ */
+export function isGroupChatId(chatId: number): boolean {
+  return chatId < 0;
+}
 
 /** Значення з JSON зливаються поверх дефолтів (невідомі ключі ігноруються). */
 export function loadSettings(json: unknown): Settings {

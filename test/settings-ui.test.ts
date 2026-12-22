@@ -20,7 +20,11 @@ const withSettings = (patch: Partial<Settings>): Settings => ({ ...DEFAULT_SETTI
 describe('тексти налаштувань (ТЗ §9.10–9.10.3)', () => {
   it('settingsText — модульні розділи (рішення №6)', () => {
     expect(T.settingsText(DEFAULT_SETTINGS)).toContain('Оберіть розділ');
+    expect(T.settingsText(DEFAULT_SETTINGS)).toContain('👥 Групи');
     expect(T.settingsText(DEFAULT_SETTINGS, 'notify')).toContain('⏰ Нагадування перед відключенням: за 30 хв');
+    expect(T.settingsText(DEFAULT_SETTINGS, 'notify')).toContain('📌 Статус у закріпленому повідомленні: увімкнено');
+    expect(T.settingsText(DEFAULT_SETTINGS, 'notify')).toContain('🖼 Картинка в закріпленому статусі: увімкнено');
+    expect(T.settingsText(withSettings({ pinnedImage: false }), 'notify')).toContain('🖼 Картинка в закріпленому статусі: вимкнено');
     expect(T.settingsText(DEFAULT_SETTINGS, 'schedule')).toContain('🖼 Рисунок графіка: увімкнено');
     expect(T.settingsText(DEFAULT_SETTINGS, 'schedule')).toContain('🎨 Вигляд графіка: лише години без світла');
     expect(T.settingsText(DEFAULT_SETTINGS, 'other')).toContain('🌐 Мова');
@@ -105,15 +109,16 @@ describe('сітки налаштувань (ТЗ §6.2–6.6)', () => {
   it('settingsKb — головний екран: розділи + мова, без «⬅️ Назад»', () => {
     const kb = settingsKb(DEFAULT_SETTINGS);
     const r = rows(kb);
-    expect(r).toHaveLength(2);
+    expect(r).toHaveLength(3);
     expect(pairs(r[0]!)).toEqual([
       [T.SET_SEC_NOTIFY, 'set:sec:notify'],
       [T.SET_SEC_SCHEDULE, 'set:sec:schedule'],
     ]);
     expect(pairs(r[1]!)).toEqual([
+      [T.SET_SEC_GROUPS, 'set:sec:groups'],
       [T.SET_SEC_OTHER, 'set:sec:other'],
-      [T.LANG_BTN, 'more:lang'],
     ]);
+    expect(pairs(r[2]!)).toEqual([[T.LANG_BTN, 'more:lang']]);
     expect(labels(kb)).not.toContain('⬅️ Назад');
   });
 
@@ -123,6 +128,7 @@ describe('сітки налаштувань (ТЗ §6.2–6.6)', () => {
       quietDays: false,
       weeklySummary: false,
       pinnedStatus: false,
+      pinnedImage: false,
       soundMode: 'important',
       returnReminder: false,
     });
@@ -134,8 +140,12 @@ describe('сітки налаштувань (ТЗ §6.2–6.6)', () => {
     expect(r[1]!.map((b) => b.text)).toEqual(['☀️ Ранковий графік —', '📭 Спокійні дні —']);
     expect(r[2]![0]!.text).toBe('💡 Світло повернеться: вимкнено');
     expect(r[3]!.map((b) => b.text)).toEqual(['📊 Тижневий підсумок —', '📌 Статус у закріпі —']);
-    expect(r[4]![0]!.text).toBe('🔔 Звук: лише важливе');
-    expect(r[5]).toEqual([{ text: '⬅️ Назад', callback_data: 'set:back' }]);
+    // Картинка в закріпленому статусі — поруч із перемикачем статусу.
+    expect(r[4]).toEqual([
+      { text: '🖼 Картинка в закріпленому статусі —', callback_data: 'set:pinnedImage' },
+    ]);
+    expect(r[5]![0]!.text).toBe('🔔 Звук: лише важливе');
+    expect(r[6]).toEqual([{ text: '⬅️ Назад', callback_data: 'set:back' }]);
   });
 
   it('settingsKb — розділ schedule: рисунок графіка вмикається/вимикається', () => {
