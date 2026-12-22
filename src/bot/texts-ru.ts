@@ -7,7 +7,7 @@
 
 import type { QueueId, TimeRange } from '../model/types.js';
 import { labelDisplay, type GroupSettings, type Settings } from './settings.js';
-import { fromMinutes, fmtRanges } from './format.js';
+import { fromMinutes, fmtRanges, escHtml } from './format.js';
 
 /** Екранування legacy-Markdown для підстановок у текстах. */
 export function escMd(s: string): string {
@@ -433,6 +433,55 @@ export function statusText(a: {
     a.updated
       ? `📌 обновляется автоматически · график Yasno от ${a.updated}`
       : '📌 обновляется автоматически',
+  );
+  return lines.join('\n');
+}
+
+/** HTML-вариант статуса (закреплённый статус / статус-картинка). */
+export function statusTextHtml(a: {
+  status: import('./format.js').NowStatus;
+  queue: QueueId;
+  label: string | null;
+  tomorrowRanges: TimeRange[] | null;
+  updated: string | null;
+}): string {
+  const lines: string[] = [];
+  if (a.status.kind === 'outage') {
+    lines.push(`<b>🔴 Света нет · до ${fromMinutes(a.status.untilMin)}</b>`);
+  } else if (a.status.next) {
+    lines.push(`<b>🟢 Свет есть · отключат в ${fromMinutes(a.status.next.startMin)}</b>`);
+  } else {
+    lines.push('<b>🟢 Свет есть · до конца дня отключений нет</b>');
+  }
+  lines.push('');
+  lines.push(
+    '<i>' +
+      (a.label
+        ? `🏠 ${escHtml(labelDisplay(a.label, 'ru'))} · Очередь ${escHtml(a.queue)}`
+        : `🏠 Очередь ${escHtml(a.queue)}`) +
+      '</i>',
+  );
+  if (a.status.kind === 'power' && a.status.next) {
+    lines.push(
+      `🟢 Свет есть. Следующее отключение <b>${fromMinutes(a.status.next.startMin)}–${fromMinutes(a.status.next.endMin)}</b>`,
+    );
+  }
+  lines.push('');
+  if (a.tomorrowRanges === null) {
+    lines.push('📅 <b>Завтра:</b> графика ещё нет');
+  } else if (a.tomorrowRanges.length > 0) {
+    lines.push(
+      `<blockquote>📅 <b>Завтра:</b> 🔴 без света <b>${escHtml(fmtRanges(a.tomorrowRanges))}</b></blockquote>`,
+    );
+  } else {
+    lines.push('📅 <b>Завтра:</b> 🟢 отключений нет');
+  }
+  lines.push(
+    '<i>' +
+      (a.updated
+        ? `📌 обновляется автоматически · график Yasno от ${escHtml(a.updated)}`
+        : '📌 обновляется автоматически') +
+      '</i>',
   );
   return lines.join('\n');
 }

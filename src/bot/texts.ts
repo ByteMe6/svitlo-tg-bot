@@ -7,7 +7,7 @@
 
 import type { QueueId, TimeRange } from '../model/types.js';
 import { labelDisplay, type GroupSettings, type Settings } from './settings.js';
-import { fromMinutes, fmtRanges, currentOutageStatus, type NowStatus } from './format.js';
+import { fromMinutes, fmtRanges, escHtml, currentOutageStatus, type NowStatus } from './format.js';
 
 /** Екранування legacy-Markdown для підстановок у текстах. */
 export function escMd(s: string): string {
@@ -437,6 +437,49 @@ export function statusText(a: StatusArgs): string {
     a.updated
       ? `📌 оновлюється автоматично · графік Yasno від ${a.updated}`
       : '📌 оновлюється автоматично',
+  );
+  return lines.join('\n');
+}
+
+/** HTML-варіант статусу (закріплений статус / статус-картинка). */
+export function statusTextHtml(a: StatusArgs): string {
+  const lines: string[] = [];
+  if (a.status.kind === 'outage') {
+    lines.push(`<b>🔴 Немає світла · до ${fromMinutes(a.status.untilMin)}</b>`);
+  } else if (a.status.next) {
+    lines.push(`<b>🟢 Світло є · вимкнуть о ${fromMinutes(a.status.next.startMin)}</b>`);
+  } else {
+    lines.push('<b>🟢 Світло є · до кінця дня відключень немає</b>');
+  }
+  lines.push('');
+  lines.push(
+    '<i>' +
+      (a.label
+        ? `🏠 ${escHtml(labelDisplay(a.label))} · Черга ${escHtml(a.queue)}`
+        : `🏠 Черга ${escHtml(a.queue)}`) +
+      '</i>',
+  );
+  if (a.status.kind === 'power' && a.status.next) {
+    lines.push(
+      `🟢 Світло є. Наступне відключення <b>${fromMinutes(a.status.next.startMin)}–${fromMinutes(a.status.next.endMin)}</b>`,
+    );
+  }
+  lines.push('');
+  if (a.tomorrowRanges === null) {
+    lines.push('📅 <b>Завтра:</b> графіка ще немає');
+  } else if (a.tomorrowRanges.length > 0) {
+    lines.push(
+      `<blockquote>📅 <b>Завтра:</b> 🔴 без світла <b>${escHtml(fmtRanges(a.tomorrowRanges))}</b></blockquote>`,
+    );
+  } else {
+    lines.push('📅 <b>Завтра:</b> 🟢 відключень немає');
+  }
+  lines.push(
+    '<i>' +
+      (a.updated
+        ? `📌 оновлюється автоматично · графік Yasno від ${escHtml(a.updated)}`
+        : '📌 оновлюється автоматично') +
+      '</i>',
   );
   return lines.join('\n');
 }

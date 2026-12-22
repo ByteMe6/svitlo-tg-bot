@@ -940,7 +940,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const nowMin = toMinutes(hhmmKyiv());
     const status = currentStatus(nowMin, day?.ranges[queue] ?? []);
     const tomorrow = await schedules.tomorrow();
-    return getT(lang).statusText({
+    return getT(lang).statusTextHtml({
       status,
       queue,
       label,
@@ -993,13 +993,17 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
   ): Promise<{ msgId: number; fp: string }> {
     const { png, fp } = await statusImage(queue, label, lang);
     const file = new InputFile(png, `status-${queue}.png`);
-    if (caption.length <= 1024) {
-      const msg = await bot.api.sendPhoto(chatId, file, { ...SILENT, caption });
+    if (caption.replace(/<[^>]*>/g, '').length <= 1024) {
+      const msg = await bot.api.sendPhoto(chatId, file, {
+        ...SILENT,
+        caption,
+        parse_mode: 'HTML',
+      });
       return { msgId: msg.message_id, fp };
     }
     // Довгий текст — окремим повідомленням (підпис у caption не вміститься).
     const msg = await bot.api.sendPhoto(chatId, file, SILENT);
-    await bot.api.sendMessage(chatId, caption, SILENT);
+    await bot.api.sendMessage(chatId, caption, { ...SILENT, parse_mode: 'HTML' });
     return { msgId: msg.message_id, fp };
   }
 
@@ -1051,7 +1055,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       }
     }
     if (msgId === null) {
-      const msg = await bot.api.sendMessage(chatId, text, SILENT);
+      const msg = await bot.api.sendMessage(chatId, text, { ...SILENT, parse_mode: 'HTML' });
       msgId = msg.message_id;
     }
     if (!opts.pinnedStatus) {

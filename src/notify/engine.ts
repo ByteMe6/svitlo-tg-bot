@@ -762,7 +762,7 @@ export class Watcher {
         }
         if (!queue) continue;
         const label = await getChatState<string>(this.deps.pool, chatId, 'statusLabel');
-        const text = getT(lang).statusText({
+        const text = getT(lang).statusTextHtml({
           status: currentStatus(nowMin, todayDay?.ranges[queue] ?? []),
           queue,
           label,
@@ -778,21 +778,25 @@ export class Watcher {
           // оновлюємо лише підпис (щоб не перезавантажувати PNG щохвилини).
           const fp = `${queue}|${fingerprintRanges({ [queue]: ranges })}|${updated ?? ''}|${today}`;
           const prevFp = await getChatState<string>(this.deps.pool, chatId, 'statusImageFp');
-          const caption = text.length <= 1024 ? { caption: text } : {};
+          const visible = text.replace(/<[^>]*>/g, '').length;
+          const fits = visible <= 1024;
           if (prevFp !== fp) {
             const png = this.renderStatusImage(queue, label, lang, today, updated, ranges);
             const file = new InputFile(png, 'status.png');
             await this.deps.bot.api.editMessageMedia(chatId, msgId, {
               type: 'photo',
               media: file,
-              ...caption,
+              ...(fits ? { caption: text, parse_mode: 'HTML' as const } : {}),
             });
             await setChatState(this.deps.pool, chatId, 'statusImageFp', fp);
-          } else {
-            await this.deps.bot.api.editMessageCaption(chatId, msgId, caption);
+          } else if (fits) {
+            await this.deps.bot.api.editMessageCaption(chatId, msgId, {
+              caption: text,
+              parse_mode: 'HTML',
+            });
           }
         } else {
-          await this.deps.bot.api.editMessageText(chatId, msgId, text);
+          await this.deps.bot.api.editMessageText(chatId, msgId, text, { parse_mode: 'HTML' });
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
