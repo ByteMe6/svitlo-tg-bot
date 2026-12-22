@@ -9,6 +9,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import maplibreGL from '@maplibre/maplibre-gl-leaflet';
 import {
   api,
   BOT_USERNAME_FALLBACK,
@@ -27,8 +31,8 @@ const PLAY_STEP = 5;
 const SEARCH_DEBOUNCE_MS = 300;
 /** Центр Києва за замовчуванням (Хрещатик). */
 const KYIV_CENTER: [number, number] = [50.4501, 30.5234];
-const TILE_URL = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
-const TILE_ATTR = '&copy; OpenStreetMap contributors &copy; CARTO';
+// OpenFreeMap: безкоштовні векторні тайли без API-ключа (як у ЗОЕ-мапі).
+const STYLE_URL = 'https://tiles.openfreemap.org/styles/dark';
 
 /** Поділ запиту на вулицю та номер будинку: «Хрещатик 22», «Хрещатик, 22а». */
 function splitHouseQuery(q: string): { street: string; house: string } {
@@ -92,25 +96,42 @@ export default function MapView({ lang, botUsername }: Props) {
 
   useEffect(() => {
     if (!mapEl.current || mapRef.current) return;
+    // Worker MapLibre — окремим ассетом (Vite ?url), інакше бандл вкаже на
+    // неіснуючий файл.
+    maplibregl.setWorkerUrl(workerUrl);
     const map = L.map(mapEl.current, {
       center: KYIV_CENTER,
       zoom: 12,
       zoomControl: false,
       attributionControl: true,
     });
-    L.tileLayer(TILE_URL, {
-      attribution: TILE_ATTR,
-      maxZoom: 19,
-      subdomains: 'abcd',
-    }).addTo(map);
+    const ml = maplibreGL({
+      style: STYLE_URL,
+      interactive: false, // подій Leaflet-шару достатньо
+    });
+    ml.addTo(map);
     L.control.zoom({ position: 'topright' }).addTo(map);
     const layer = L.layerGroup().addTo(map);
     mapRef.current = map;
     layerRef.current = layer;
-    // Інвалідація розміру після першого кадру (щоб тайли заповнили екран).
-    const t = window.setTimeout(() => map.invalidateSize(), 150);
+    // Мапа завжди мусить влазити в вікно: інвалідація розміру після першого
+    // кадру, при зміні розміру контейнера (Telegram desktop) та viewport.
+    const invalidate = () => map.invalidateSize({ animate: false });
+    const t = window.setTimeout(invalidate, 150);
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => invalidate())
+        : null;
+    ro?.observe(mapEl.current);
+    window.addEventListener('resize', invalidate);
+    window.addEventListener('orientationchange', invalidate);
+    window.visualViewport?.addEventListener('resize', invalidate);
     return () => {
       window.clearTimeout(t);
+      ro?.disconnect();
+      window.removeEventListener('resize', invalidate);
+      window.removeEventListener('orientationchange', invalidate);
+      window.visualViewport?.removeEventListener('resize', invalidate);
       map.remove();
       mapRef.current = null;
       layerRef.current = null;

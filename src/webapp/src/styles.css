@@ -1364,3 +1364,29 @@ body {
 .map-live .map-house-card {
   margin-top: 4px;
 }
+
+/* Мапа завжди в межах вікна (у т.ч. Telegram desktop / поворот екрана) */
+.map-screen.map-live {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-width: 100%;
+}
+
+.map-live .map-canvas,
+.map-live .map-canvas.leaflet-container {
+  width: 100% !important;
+  height: 100% !important;
+  inset: 0;
+}
+
+/* Темні кнопки зуму Leaflet під тему застосунку */
+.map-live .leaflet-bar a {
+  background: var(--bg2);
+  color: var(--text);
+  border-color: var(--sep);
+}
+
+.map-live .leaflet-bar a:hover {
+  background: var(--bg);
+}
