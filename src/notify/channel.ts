@@ -128,6 +128,10 @@ export class KyivChannelPublisher {
       if (!state.combined) {
         await this.syncImage(key, state, today, 'today', state.ranges, state.updatedAtHhmm);
       }
+      // Якщо учорашній пін зник/змінився — закріплюємо живий пост знову.
+      const cur = await getAppState<DayPostState>(this.deps.pool, key);
+      const pinned = await getAppState<number>(this.deps.pool, 'channel:pinned');
+      if (cur && pinned !== cur.msgId) await this.pinFresh(cur.msgId);
       return;
     }
     const day = await loadDaySchedule(this.deps.pool, today);
