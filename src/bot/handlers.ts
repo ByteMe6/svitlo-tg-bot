@@ -103,6 +103,8 @@ import {
   currentStatus,
   formatNoOutageLine,
   formatOutageLine,
+  formatOutageLineHtml,
+  formatNoOutageLineHtml,
   formatDateHuman,
   fromMinutes,
   fmtRanges,
@@ -470,12 +472,13 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       const body = dayBody(day, { queues: [groupKey], addresses: [] }, {
         view: settings.scheduleView,
         quietDays: settings.quietDays,
-        header: t.todayHeader(formatDateHuman(day.date, lang), updated),
+        header: t.todayHeaderHtml(formatDateHuman(day.date, lang), updated),
         lang,
+        html: true,
       });
       if (body !== t.SCHEDULE_MISSING) lines.push(body);
     }
-    await reply(ctx, lines.join('\n\n'));
+    await reply(ctx, lines.join('\n\n'), { parse_mode: 'HTML' });
   }
 
   /** Пошук вулиць у довіднику ДТЕК за вільним текстом (§8, київський режим). */
@@ -564,7 +567,13 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
   function dayBody(
     day: DaySchedule | null,
     qc: QueueCtx,
-    opts: { view: 1 | 2 | 3; quietDays: boolean; header: string; lang?: 'uk' | 'ru' },
+    opts: {
+      view: 1 | 2 | 3;
+      quietDays: boolean;
+      header: string;
+      lang?: 'uk' | 'ru';
+      html?: boolean;
+    },
   ): string {
     const lang = opts.lang ?? 'uk';
     const t = getT(lang);
@@ -575,17 +584,25 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       const ranges = day.ranges[q] ?? [];
       const title = queueTitle(q, qc.addresses, lang);
       if (ranges.length === 0) {
-        blocks.push(formatNoOutageLine(title, lang));
+        blocks.push(
+          opts.html ? formatNoOutageLineHtml(title, lang) : formatNoOutageLine(title, lang),
+        );
         continue;
       }
       anyOutage = true;
-      const line = formatOutageLine(title, ranges, opts.view, lang);
+      const line = opts.html
+        ? formatOutageLineHtml(title, ranges, opts.view, lang)
+        : formatOutageLine(title, ranges, opts.view, lang);
       if (line) blocks.push(line);
     }
     if (!anyOutage) {
       return t.todayNoOutage(formatDateHuman(day.date, lang), opts.quietDays);
     }
-    const parts = [opts.header, blocks.join('\n\n'), t.SWITCH_NOTE];
+    const parts = [
+      opts.header,
+      blocks.join('\n\n'),
+      opts.html ? t.SWITCH_NOTE_HTML : t.SWITCH_NOTE,
+    ];
     return parts.join('\n\n');
   }
 
@@ -650,12 +667,13 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
 
     const lines = [first];
     if (day) {
-      const head = t.todayHeader(formatDateHuman(day.date, lang), updated);
+      const head = t.todayHeaderHtml(formatDateHuman(day.date, lang), updated);
       const body = dayBody(day, { queues, addresses }, {
         view: settings.scheduleView,
         quietDays: settings.quietDays,
         header: head,
         lang,
+        html: true,
       });
       if (body !== t.SCHEDULE_MISSING) lines.push(body);
     }
@@ -665,7 +683,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       .text(t.REM_PICK_30, 'rem:30')
       .text(t.REM_PICK_10, 'rem:10')
       .text(t.REM_PICK_NONE, 'rem:none');
-    await reply(ctx, lines.join('\n\n'), { reply_markup: kb });
+    await reply(ctx, lines.join('\n\n'), { reply_markup: kb, parse_mode: 'HTML' });
   }
 
   // --- /start + deep-link payloads (§5.1) -------------------------------------------
@@ -715,12 +733,13 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       const body = dayBody(day, { queues: merged, addresses }, {
         view: settings.scheduleView,
         quietDays: settings.quietDays,
-        header: t.todayHeader(formatDateHuman(day.date, settings.lang ?? 'uk'), updated),
+        header: t.todayHeaderHtml(formatDateHuman(day.date, settings.lang ?? 'uk'), updated),
         lang: settings.lang ?? 'uk',
+        html: true,
       });
       if (body !== t.SCHEDULE_MISSING) lines.push(body);
     }
-    await reply(ctx, lines.join('\n\n'));
+    await reply(ctx, lines.join('\n\n'), { parse_mode: 'HTML' });
   }
 
   /** Маршрутизація payload'у §5.1; порожній = звичайний /start. */
@@ -1384,20 +1403,22 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       const stats = computeOutageStats(history);
       await reply(
         ctx,
-        `${t.tomorrowHeader(formatDateHuman(date, lang))}\n\n${t.tomorrowNone(todayHadOutage, stats)}`,
+        `${t.tomorrowHeaderHtml(formatDateHuman(date, lang))}\n\n${t.tomorrowNone(todayHadOutage, stats)}`,
+        { parse_mode: 'HTML' },
       );
       return;
     }
     const updated = schedules.updatedLabel(dayForDate);
     const headerBase =
       which === 'today'
-        ? t.todayHeader(formatDateHuman(dayForDate?.date ?? date, lang), updated)
-        : `${t.tomorrowHeader(formatDateHuman(dayForDate?.date ?? date, lang))}${updated ? ` · ${t.UPDATED_WORD} ${updated}` : ''}`;
+        ? t.todayHeaderHtml(formatDateHuman(dayForDate?.date ?? date, lang), updated)
+        : t.tomorrowHeaderHtml(formatDateHuman(dayForDate?.date ?? date, lang), updated);
     const body = dayBody(dayForDate, { queues, addresses }, {
       view: settings.scheduleView,
       quietDays: settings.quietDays,
       header: headerBase,
       lang,
+      html: true,
     });
     // Рішення №4.5/№6: у Києві картинка + текст одним повідомленням
     // (caption під фото); налаштування «Рисунок графіка» може вимкнути картинку.
@@ -1415,9 +1436,9 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       const file = new InputFile(png, `schedule-${date}.png`);
       // Ліміт caption у Telegram — 1024 символи; якщо текст довший, шлемо
       // картинку без підпису й повний текст окремим повідомленням.
-      if (body.length <= 1024) {
+      if (body.replace(/<[^>]*>/g, '').length <= 1024) {
         await ctx.api
-          .sendPhoto(ctx.chat.id, file, { ...SILENT, caption: body })
+          .sendPhoto(ctx.chat.id, file, { ...SILENT, caption: body, parse_mode: 'HTML' })
           .catch((e: unknown) => logger.warn({ err: String(e) }, 'картинка графіка: не надіслано'));
         return;
       }
@@ -1425,7 +1446,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
         .sendPhoto(ctx.chat.id, file, SILENT)
         .catch((e: unknown) => logger.warn({ err: String(e) }, 'картинка графіка: не надіслано'));
     }
-    await reply(ctx, body);
+    await reply(ctx, body, { parse_mode: 'HTML' });
   }
 
   async function screenAddresses(ctx: Context): Promise<void> {
@@ -1902,7 +1923,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       if (merged.length > 0) {
         const day = await schedules.today();
         const updated = schedules.updatedLabel(day);
-        const header = t.todayHeader(
+        const header = t.todayHeaderHtml(
           formatDateHuman(day?.date ?? dateKyiv(), settings.lang ?? 'uk'),
           updated,
         );
@@ -1913,8 +1934,9 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
             quietDays: settings.quietDays,
             header,
             lang: settings.lang ?? 'uk',
+            html: true,
           }),
-          SILENT,
+          { ...SILENT, parse_mode: 'HTML' },
         );
       }
       return;

@@ -129,6 +129,42 @@ export type ScheduleView = 1 | 2 | 3;
  * «Черга 5.2 (🏠 Дім)» (§4.2.7). Повертає null, якщо відключень немає
  * (тоді викликач формулює «🟢 … відключень за графіком немає.»).
  */
+/** Екранування для Telegram HTML у текстах графіків. */
+export function escHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/**
+ * HTML-варіант рядка черги для екрана графіка: цитата (blockquote),
+ * назва черги жирним, інтервали — жирним, тривалість курсивом.
+ */
+export function formatOutageLineHtml(
+  queueTitle: string,
+  ranges: TimeRange[],
+  view: ScheduleView = 1,
+  lang: 'uk' | 'ru' = 'uk',
+): string {
+  if (ranges.length === 0) return formatNoOutageLineHtml(queueTitle, lang);
+  const dur = fmtDuration(rangesMinutes(ranges), lang);
+  const noPower = lang === 'ru' ? 'без света' : 'без світла';
+  const hasPower = lang === 'ru' ? 'свет есть' : 'світло є';
+  const total = lang === 'ru' ? 'всего' : 'разом';
+  let body = `🔴 <b>${escHtml(queueTitle)}</b>: ${noPower} <b>${escHtml(fmtRanges(ranges))}</b> (<i>${total} ${dur}</i>)`;
+  if (view === 2) {
+    const light = complementRanges(ranges);
+    if (light.length > 0) {
+      body += `\n🟢 ${hasPower}: <b>${escHtml(fmtRanges(light))}</b>`;
+    }
+  }
+  return `<blockquote>${body}</blockquote>`;
+}
+
+/** HTML-рядок «відключень немає». */
+export function formatNoOutageLineHtml(queueTitle: string, lang: 'uk' | 'ru' = 'uk'): string {
+  const tail = lang === 'ru' ? 'отключений по графику нет.' : 'відключень за графіком немає.';
+  return `🟢 <b>${escHtml(queueTitle)}</b>: ${tail}`;
+}
+
 export function formatOutageLine(
   queueTitle: string,
   ranges: TimeRange[],

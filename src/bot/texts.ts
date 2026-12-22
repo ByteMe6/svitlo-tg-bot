@@ -97,6 +97,19 @@ export function tomorrowHeader(dateHuman: string): string {
   return `📆 Завтра, ${dateHuman}`;
 }
 
+// --- HTML-варіанти заголовків графіка (parse_mode: 'HTML') ---------------------
+export function todayHeaderHtml(dateHuman: string, updated: string | null): string {
+  const u = updated ? ` · <i>оновлено ${updated}</i>` : '';
+  return `<b>Сьогодні, ${dateHuman}</b>${u}`;
+}
+
+export function tomorrowHeaderHtml(dateHuman: string, updated: string | null = null): string {
+  const u = updated ? ` · <i>оновлено ${updated}</i>` : '';
+  return `<b>📆 Завтра, ${dateHuman}</b>${u}`;
+}
+
+export const SWITCH_NOTE_HTML = `<i>${SWITCH_NOTE}</i>`;
+
 export function tomorrowNone(
   todayHadOutage: boolean,
   stats: { per10: number; modalStart: string | null; modalEnd: string | null } | null,
