@@ -1265,12 +1265,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
           await screenSettings(ctx);
           return;
         case 'map': {
-          // Етап 14 (kyiv): ЗОЕ-мережі в Києві немає — чесна заглушка,
-          // якщо клавіатура застаріла і ще містить цю кнопку.
-          if (kyivMode) {
-            await reply(ctx, t.NOT_READY);
-            return;
-          }
+          // Рішення №4.7: у Києві тепер нова мапа «за адресами».
           // §11.2: WebApp-кнопка на екран «Карта» мінізастосунка. Якщо
           // WEBAPP_BASE_URL не налаштовано — чесна заглушка.
           const base = config.WEBAPP_BASE_URL.replace(/\/$/, '');
@@ -1980,6 +1975,11 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
         await setState(pool, userId, { mode: 'feedback' });
         await answer();
         await reply(ctx, t.FEEDBACK_PROMPT);
+        return;
+      }
+      if (item === 'support') {
+        await answer();
+        await reply(ctx, t.SUPPORT_TEXT, { reply_markup: supportKb(config.SUPPORT_URL, lang) });
         return;
       }
       if (item === 'lang') {
