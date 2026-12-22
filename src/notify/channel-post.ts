@@ -151,7 +151,7 @@ export function groupIdenticalSchedules(
 
 export interface DayPostInput {
   dateIso: string;
-  /** 'today' — живий пост на сьогодні; 'tomorrow' — вечірній на завтра. */
+  /** 'today' — живий пост на сьогодні; 'tomorrow' — вечірній пост на завтра. */
   kind: 'today' | 'tomorrow';
   /** 'HH:MM' з позначки джерела або час публікації; null — без «оновлено». */
   updatedAtHhmm: string | null;
@@ -164,6 +164,13 @@ export interface DayPostInput {
   closed?: boolean;
   /** Ім'я бота — для вказівника, якщо пост занадто довгий. */
   botUsername?: string;
+  /** true — HTML-розмітка для Telegram (parse_mode: 'HTML'). */
+  html?: boolean;
+}
+
+/** Екранування тексту для Telegram HTML. */
+export function escPostHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 function assemblePost(
@@ -190,6 +197,7 @@ function assemblePost(
  * Живий пост на день / вечірній пост на завтра (ТЗ §10.15.1, §10.15.5,
  * київська адаптація). Рядки: згруповані однакові розклади, ✏️ на змінах,
  * 🟢 окремим рядком групи без відключень; порожній день — один рядок ✅.
+ * html=true — для Telegram parse_mode HTML (blockquote/жирний/курсив).
  */
 export function formatKyivDayPost(input: DayPostInput): string {
   const {
@@ -202,51 +210,109 @@ export function formatKyivDayPost(input: DayPostInput): string {
     closed = false,
     botUsername,
   } = input;
+  const html = input.html === true;
   const changed = new Set(changedGroups);
   const dateHuman = formatDateHuman(dateIso);
-  const head =
+  const headPlain =
+    kind === 'today' ? `⚡ Графік на сьогодні, ${dateHuman}` : `☀️ Графік на ${dateHuman}`;
+  const headHtml =
     kind === 'today'
-      ? `⚡ Графік на сьогодні, ${dateHuman}`
-      : `☀️ Графік на ${dateHuman}`;
-  const title = updatedAtHhmm ? `${head} · оновлено ${updatedAtHhmm}` : head;
+      ? `⚡ <b>Графік на сьогодні, ${escPostHtml(dateHuman)}</b>`
+      : `☀️ <b>Графік на ${escPostHtml(dateHuman)}</b>`;
+  const title = html
+    ? updatedAtHhmm
+      ? `${headHtml}\n<i>оновлено ${escPostHtml(updatedAtHhmm)}</i>`
+      : headHtml
+    : updatedAtHhmm
+      ? `${headPlain} · оновлено ${updatedAtHhmm}`
+      : headPlain;
 
   const blocks = groupIdenticalSchedules(ranges);
   const noPower = sortKyivGroups(
     Object.keys(ranges).filter((k) => (ranges[k] ?? []).length === 0),
   );
-  // Рядок-резюме угорі: скільки груп і скільки з них без світла за графіком.
   const withOutages = blocks.reduce((n, b) => n + b.groups.length, 0);
-  const summary =
+  const plainSummary =
     blocks.length > 0
       ? `Груп з відключеннями: ${withOutages} · без відключень: ${noPower.length}`
       : '';
+  const summary = html && plainSummary
+    ? `📊 Груп з відключеннями: <b>${withOutages}</b> · 🟢 без відключень: <b>${noPower.length}</b>`
+    : plainSummary;
 
   const scheduleLines: string[] = blocks.map((b) => {
     const mark = b.groups.some((g) => changed.has(g)) ? ' ✏️' : '';
-    return `🔴 ${b.groups.join(', ')}: ${fmtRanges(b.ranges, false)}${mark}`;
+    const groups = b.groups.join(', ');
+    const times = fmtRanges(b.ranges, false);
+    if (html) {
+      return `<blockquote>🔴 <b>${escPostHtml(groups)}</b>\n${escPostHtml(times)}${mark}</blockquote>`;
+    }
+    return `🔴 ${groups}: ${times}${mark}`;
   });
   if (noPower.length > 0) {
-    scheduleLines.push(`🟢 Без відключень: ${noPower.join(', ')}`);
+    scheduleLines.push(
+      html
+        ? `🟢 <b>Без відключень:</b> ${escPostHtml(noPower.join(', '))}`
+        : `🟢 Без відключень: ${noPower.join(', ')}`,
+    );
   }
   if (blocks.length === 0 && noPower.length === 0) {
-    // Порожній день (§10.15.1): один рядок замість 60 порожніх.
     scheduleLines.length = 0;
-    scheduleLines.push(`✅ ${dateHuman}: відключень за графіком немає`);
+    scheduleLines.push(
+      html
+        ? `✅ <b>${escPostHtml(dateHuman)}:</b> відключень за графіком немає`
+        : `✅ ${dateHuman}: відключень за графіком немає`,
+    );
   }
 
-  const footer = closed ? FOOTER_CLOSED : FOOTER_LIVE;
-  let text = assemblePost(title, summary ? [summary, ''] : [], scheduleLines, changeLog, footer, '');
+  const footerPlain = closed ? FOOTER_CLOSED : FOOTER_LIVE;
+  const footer = html ? `<i>${escPostHtml(footerPlain)}</i>` : footerPlain;
+
+  if (html) {
+    const parts: string[] = [title];
+    if (summary) parts.push('', summary);
+    if (scheduleLines.length > 0) parts.push('', scheduleLines.join('\n\n'));
+    if (changeLog.length > 0) {
+      parts.push('', '✏️ <b>Що змінювалось</b>');
+      for (const e of changeLog) {
+        parts.push(`<i>${escPostHtml(e.time)}</i>  ${escPostHtml(e.text)}`);
+      }
+    }
+    parts.push('', footer);
+    return parts.join('\n');
+  }
+
+  let text = assemblePost(
+    title,
+    summary ? [summary, ''] : [],
+    scheduleLines,
+    changeLog,
+    footer,
+    '',
+  );
   if (botUsername && text.length > MAX_POST_CHARS) {
-    // 60 різних розкладів + журнал можуть не влісти у 4096 символів:
-    // скорочуємо кінець розкладу, лишаємо вказівник на бота.
     const pointer = `…\nПовний графік усіх груп — у боті: https://t.me/${botUsername}`;
     while (scheduleLines.length > 1) {
       scheduleLines.pop();
-      text = assemblePost(title, summary ? [summary, ''] : [], scheduleLines, changeLog, footer, pointer);
+      text = assemblePost(
+        title,
+        summary ? [summary, ''] : [],
+        scheduleLines,
+        changeLog,
+        footer,
+        pointer,
+      );
       if (text.length <= MAX_POST_CHARS) break;
     }
     if (text.length > MAX_POST_CHARS) {
-      text = assemblePost(title, summary ? [summary, ''] : [], scheduleLines.slice(0, 1), [], footer, pointer);
+      text = assemblePost(
+        title,
+        summary ? [summary, ''] : [],
+        scheduleLines.slice(0, 1),
+        [],
+        footer,
+        pointer,
+      );
     }
   }
   return text;

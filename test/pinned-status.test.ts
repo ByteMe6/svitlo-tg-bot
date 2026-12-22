@@ -191,7 +191,7 @@ describe('«☰ Ще» → розробник', () => {
   it('довідка містить розробника, GitHub і сайт', () => {
     expect(T.MORE_DEVELOPER_TEXT).toContain('https://t.me/Samedy_y');
     expect(T.MORE_DEVELOPER_TEXT).toContain('https://github.com/ByteMe6');
-    expect(T.MORE_DEVELOPER_TEXT).toContain('https://github.com/ByteMe6/svitlo-tg-bot');
+    expect(T.MORE_DEVELOPER_TEXT).not.toContain('https://github.com/ByteMe6/svitlo-tg-bot');
     expect(T.MORE_DEVELOPER_TEXT).toContain('https://samedy.xyz/');
   });
 

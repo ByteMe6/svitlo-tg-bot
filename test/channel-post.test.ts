@@ -364,3 +364,23 @@ describe('renderKyivDayImage (рішення №4, п. 4.5)', () => {
     expect(png.length).toBeGreaterThan(50_000);
   });
 });
+
+describe('formatKyivDayPost — HTML-форматування для каналу', () => {
+  it('цитати blockquote, жирні групи й курсив заголовка/легенди', async () => {
+    const { formatKyivDayPost } = await import('../src/notify/channel-post.js');
+    const html = formatKyivDayPost({
+      dateIso: '2026-12-23',
+      kind: 'today',
+      updatedAtHhmm: '21:30',
+      ranges: { '1.1': [{ start: '08:00', end: '12:00' }], '2.1': [] },
+      html: true,
+    });
+    expect(html).toContain('⚡ <b>Графік на сьогодні, 23 грудня</b>');
+    expect(html).toContain('<i>оновлено 21:30</i>');
+    expect(html).toContain('<blockquote>🔴 <b>1.1</b>');
+    expect(html).toContain('08:00–12:00');
+    expect(html).toContain('🟢 <b>Без відключень:</b> 2.1');
+    const visible = html.replace(/<[^>]*>/g, '').length;
+    expect(visible).toBeLessThan(1024);
+  });
+});

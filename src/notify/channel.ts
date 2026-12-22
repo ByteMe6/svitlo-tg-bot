@@ -31,9 +31,19 @@ import {
 import { renderKyivDayImage } from './channel-image.js';
 
 /** Версія формату тексту поста: зміна → примусове перередагування наявного поста. */
-const POST_TEXT_VERSION = 't2';
+const POST_TEXT_VERSION = 't3';
 const postFp = (r: Record<string, unknown>): string =>
   `${POST_TEXT_VERSION}|${fingerprintRanges(r as never)}`;
+
+/** Довжина видимого тексту поста без HTML-тегів (ліміт caption — 1024). */
+function visibleLen(s: string): number {
+  return s
+    .replace(/<[^>]*>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .length;
+}
 import { formatDateHuman } from '../bot/format.js';
 
 /** Стан поста дня/завтра в app_state. */
@@ -152,6 +162,7 @@ export class KyivChannelPublisher {
         changeLog: tmState.changeLog,
         changedGroups: diffKyivSchedules(tmState.ranges, ranges).map((d) => d.group),
         botUsername: this.deps.botUsername,
+      html: true,
       });
       try {
         if (tmState.combined) {
@@ -159,6 +170,7 @@ export class KyivChannelPublisher {
         } else {
           await this.deps.bot.api.editMessageText(this.deps.channelId, tmState.msgId, text, {
             reply_markup: this.keyboard(),
+            parse_mode: 'HTML',
           });
         }
       } catch (err) {
@@ -209,6 +221,7 @@ export class KyivChannelPublisher {
       updatedAtHhmm: day.updatedAt,
       ranges: day.ranges,
       botUsername: this.deps.botUsername,
+    html: true,
     });
     await this.createPost(key, today, 'today', day.ranges, day.updatedAt, text);
   }
@@ -235,6 +248,7 @@ export class KyivChannelPublisher {
       updatedAtHhmm: day.updatedAt,
       ranges: day.ranges,
       botUsername: this.deps.botUsername,
+    html: true,
     });
     await this.createPost(key, tomorrow, 'tomorrow', day.ranges, day.updatedAt, text);
   }
@@ -260,9 +274,10 @@ export class KyivChannelPublisher {
         changeLog: state.changeLog,
         closed: true,
         botUsername: this.deps.botUsername,
+      html: true,
       });
       try {
-        await this.deps.bot.api.editMessageText(this.deps.channelId, state.msgId, closeText);
+        await this.deps.bot.api.editMessageText(this.deps.channelId, state.msgId, closeText, { parse_mode: 'HTML' });
       } catch {
         // Не вдалося закрити — не критично, стан все одно чистимо.
       }
@@ -294,18 +309,19 @@ export class KyivChannelPublisher {
       changeLog,
       closed,
       botUsername: this.deps.botUsername,
+    html: true,
     });
     try {
       if (state.combined === true) {
         // Суміщений пост: усе в одному повідомленні; довгий текст (>1024)
         // не вміщується в caption — переходимо на пару текст+картинка.
-        if (text.length > 1024) {
+        if (visibleLen(text) > 1024) {
           await this.migrateToLegacy(key, state, dateIso, kind, day.ranges, day.updatedAt, changeLog, fp);
           return;
         }
         await this.editCombinedPost(state.msgId, text, dateIso, day.ranges, day.updatedAt, kind);
       } else {
-        await this.deps.bot.api.editMessageText(this.deps.channelId, state.msgId, text);
+        await this.deps.bot.api.editMessageText(this.deps.channelId, state.msgId, text, { parse_mode: 'HTML' });
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -342,19 +358,20 @@ export class KyivChannelPublisher {
     try {
       // Рішення замовника: текст і картинка — разом, одним повідомленням
       // (photo з caption), коли текст вміщується в ліміт 1024.
-      const combined = text.length <= 1024;
+      const combined = visibleLen(text) <= 1024;
       let msgId: number;
       if (combined) {
         const png = this.renderPostImage(kind, dateIso, updatedAtHhmm, ranges);
         const m = await this.deps.bot.api.sendPhoto(
           this.deps.channelId,
           new InputFile(png, 'schedule.png'),
-          { caption: text, reply_markup: this.keyboard() },
+          { caption: text, reply_markup: this.keyboard(), parse_mode: 'HTML' },
         );
         msgId = m.message_id;
       } else {
         const m = await this.deps.bot.api.sendMessage(this.deps.channelId, text, {
           reply_markup: this.keyboard(),
+          parse_mode: 'HTML',
         });
         msgId = m.message_id;
       }
@@ -400,14 +417,16 @@ export class KyivChannelPublisher {
       changeLog: prev.changeLog,
       closed: true,
       botUsername: this.deps.botUsername,
+    html: true,
     });
     try {
       if (prev.combined) {
         await this.deps.bot.api.editMessageCaption(this.deps.channelId, prev.msgId, {
-          caption: text.length <= 1024 ? text : text.slice(0, 1021) + '…',
+          caption: visibleLen(text) <= 1024 ? text : text.slice(0, 1021) + '…',
+          parse_mode: 'HTML',
         });
       } else {
-        await this.deps.bot.api.editMessageText(this.deps.channelId, prev.msgId, text);
+        await this.deps.bot.api.editMessageText(this.deps.channelId, prev.msgId, text, { parse_mode: 'HTML' });
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -586,6 +605,7 @@ export class KyivChannelPublisher {
         type: 'photo',
         media: new InputFile(png, 'schedule.png'),
         caption: text,
+        parse_mode: 'HTML',
       },
       { reply_markup: this.keyboard() },
     );
@@ -607,8 +627,9 @@ export class KyivChannelPublisher {
       ranges: day.ranges,
       changeLog: state.changeLog,
       botUsername: this.deps.botUsername,
+    html: true,
     });
-    if (text.length > 1024) {
+    if (visibleLen(text) > 1024) {
       // Довгий текст — лишаємо пару текст+картинка назавжди.
       const cur = await getAppState<DayPostState>(this.deps.pool, key);
       if (cur) await setAppState(this.deps.pool, key, { ...cur, combined: false });
@@ -643,9 +664,11 @@ export class KyivChannelPublisher {
       ranges,
       changeLog,
       botUsername: this.deps.botUsername,
+    html: true,
     });
     const m = await this.deps.bot.api.sendMessage(this.deps.channelId, text, {
       reply_markup: this.keyboard(),
+      parse_mode: 'HTML',
     });
     await setAppState(this.deps.pool, key, {
       msgId: m.message_id,
