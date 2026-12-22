@@ -7,9 +7,11 @@
 import {
   InlineKeyboard,
   InlineQueryResultBuilder,
+  InputFile,
   type Bot,
   type Context,
 } from 'grammy';
+import { renderKyivDayImage } from '../notify/channel-image.js';
 import type { Pool } from 'pg';
 import type { Config } from '../config.js';
 import type { QueueId, DaySchedule } from '../model/types.js';
@@ -1079,6 +1081,21 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       header: headerBase,
       lang,
     });
+    // Рішення №4.5: у Києві графік — і картинкою, і текстом.
+    if (kyivMode && dayForDate && ctx.chat) {
+      const ranges: Partial<Record<string, { start: string; end: string }[]>> = {};
+      for (const q of queues) ranges[q] = dayForDate.ranges[q] ?? [];
+      const png = renderKyivDayImage({
+        title:
+          (lang === 'ru' ? 'График отключений на ' : 'Графік відключень на ') +
+          (which === 'today' ? (lang === 'ru' ? 'сегодня' : 'сьогодні') : lang === 'ru' ? 'завтра' : 'завтра'),
+        subtitle: formatDateHuman(dayForDate.date, lang) + (updated ? ` · ${t.UPDATED_WORD} ${updated}` : ''),
+        ranges,
+      });
+      await ctx.api
+        .sendPhoto(ctx.chat.id, new InputFile(png, `schedule-${date}.png`), SILENT)
+        .catch((e: unknown) => logger.warn({ err: String(e) }, 'картинка графіка: не надіслано'));
+    }
     await reply(ctx, body);
   }
 
