@@ -54,7 +54,7 @@ services:
       db:
         condition: service_healthy
     ports:
-      # Тільки локально; публічний доступ — через тунель (site.samedy.xyz) або проксі.
+      # Тільки локально; публічний доступ — через тунель (light.samedy.xyz) або проксі.
       - "127.0.0.1:3001:3001"
 
   # Cloudflare Tunnel: svitlo.samedy.xyz → http://127.0.0.1:3000 без прокидання

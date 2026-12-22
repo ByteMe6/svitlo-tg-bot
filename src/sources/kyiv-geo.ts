@@ -12,7 +12,7 @@ export type GeoPoint = { lat: number; lng: number };
 const KYIV_BOX = { south: 50.15, north: 50.65, west: 30.15, east: 30.95 };
 
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
-const USER_AGENT = 'svitlo-kyiv-site/1.0 (https://site.samedy.xyz)';
+const USER_AGENT = 'svitlo-kyiv-site/1.0 (https://light.samedy.xyz)';
 const MIN_GAP_MS = 1100;
 
 /** HTTP-функція (підставляється в тестах). */

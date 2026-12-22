@@ -14,6 +14,8 @@
 ingress:
   - hostname: svitlo.samedy.xyz
     service: http://127.0.0.1:3000 # network_mode: host → це порт бота на хості
-  - hostname: site.samedy.xyz
+  - hostname: light.samedy.xyz
     service: http://127.0.0.1:3001 # публічний сайт «Світло Київ» (контейнер site)
+  - hostname: site.samedy.xyz
+    service: http://127.0.0.1:3001 # аліас (старий hostname)
   - service: http_status:404 # усе інше на домені — 404
