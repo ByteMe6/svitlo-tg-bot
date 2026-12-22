@@ -63,12 +63,23 @@ export type GroupSettings = {
   pinnedImage: boolean;
   /** Мова статусів групи; null — типово 'uk'. */
   lang: 'uk' | 'ru' | null;
+  /** Година першого щоденного оповіщення групи ('HH:MM'); null — вимкнено. */
+  firstNotifyTime: string | null;
+  /** Оповіщати про зміни графіка окремими повідомленнями в групу. */
+  notifyChanges: boolean;
 };
+
+/** Доступні години першого оповіщення групи (цикл у налаштуваннях). */
+export const GROUP_FIRST_NOTIFY_TIMES = [
+  '06:00', '07:00', '08:00', '09:00', '10:00', '11:00', '12:00',
+];
 
 export const DEFAULT_GROUP_SETTINGS: GroupSettings = {
   pinnedStatus: true,
   pinnedImage: true,
   lang: null,
+  firstNotifyTime: '08:00',
+  notifyChanges: true,
 };
 
 /** Значення з JSON зливаються поверх дефолтів налаштувань групи. */
@@ -79,6 +90,15 @@ export function loadGroupSettings(json: unknown): GroupSettings {
   if (typeof src.pinnedStatus === 'boolean') out.pinnedStatus = src.pinnedStatus;
   if (typeof src.pinnedImage === 'boolean') out.pinnedImage = src.pinnedImage;
   if (src.lang === 'uk' || src.lang === 'ru') out.lang = src.lang;
+  if (typeof src.notifyChanges === 'boolean') out.notifyChanges = src.notifyChanges;
+  // firstNotifyTime: null — вимкнено; інакше валідний 'HH:MM'.
+  if (src.firstNotifyTime === null) out.firstNotifyTime = null;
+  else if (
+    typeof src.firstNotifyTime === 'string' &&
+    /^([01]\d|2[0-3]):[0-5]\d$/.test(src.firstNotifyTime)
+  ) {
+    out.firstNotifyTime = src.firstNotifyTime;
+  }
   return out;
 }
 

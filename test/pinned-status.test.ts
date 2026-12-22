@@ -49,6 +49,8 @@ describe('налаштування групи (chat_state)', () => {
       pinnedStatus: true,
       pinnedImage: true,
       lang: null,
+      firstNotifyTime: '08:00',
+      notifyChanges: true,
     });
     expect(loadGroupSettings(null)).toEqual(DEFAULT_GROUP_SETTINGS);
     expect(loadGroupSettings({})).toEqual(DEFAULT_GROUP_SETTINGS);
@@ -56,16 +58,23 @@ describe('налаштування групи (chat_state)', () => {
 
   it('розбір JSON: лише булеві поля й мова', () => {
     expect(loadGroupSettings({ pinnedStatus: false })).toEqual({
+      ...DEFAULT_GROUP_SETTINGS,
       pinnedStatus: false,
-      pinnedImage: true,
-      lang: null,
     });
     expect(loadGroupSettings({ pinnedImage: false, lang: 'ru' })).toEqual({
-      pinnedStatus: true,
+      ...DEFAULT_GROUP_SETTINGS,
       pinnedImage: false,
       lang: 'ru',
     });
     expect(loadGroupSettings({ pinnedImage: 'no', lang: 'pl' })).toEqual(DEFAULT_GROUP_SETTINGS);
+    // Час першого оповіщення й окремі повідомлення про зміни.
+    expect(loadGroupSettings({ firstNotifyTime: null, notifyChanges: false })).toEqual({
+      ...DEFAULT_GROUP_SETTINGS,
+      firstNotifyTime: null,
+      notifyChanges: false,
+    });
+    expect(loadGroupSettings({ firstNotifyTime: '07:30' }).firstNotifyTime).toBe('07:30');
+    expect(loadGroupSettings({ firstNotifyTime: '25:99' }).firstNotifyTime).toBe('08:00');
   });
 
   it('isGroupChatId: групи — від’ємні id, приватні — додатні', () => {
@@ -88,6 +97,15 @@ describe('callback-и налаштувань груп', () => {
       action: 'toggle',
       chatId: -100123,
       field: 'pinnedImage',
+    });
+    expect(parseGroupCallback('gset:toggle:-100123:notifyChanges')).toEqual({
+      action: 'toggle',
+      chatId: -100123,
+      field: 'notifyChanges',
+    });
+    expect(parseGroupCallback('gset:time:-100123')).toEqual({
+      action: 'time',
+      chatId: -100123,
     });
   });
 
@@ -117,12 +135,22 @@ describe('сітки налаштувань груп', () => {
   });
 
   it('groupSettingsKb — два перемикачі й «⬅️ Назад»', () => {
-    const r = rows(groupSettingsKb(-1001, { pinnedStatus: true, pinnedImage: false, lang: null }, 'uk'));
+    const r = rows(
+      groupSettingsKb(
+        -1001,
+        { ...DEFAULT_GROUP_SETTINGS, pinnedImage: false, firstNotifyTime: null, notifyChanges: false },
+        'uk',
+      ),
+    );
     expect(pairs(r[0]!)).toEqual([
       ['📌✅ Статус у закріпленому повідомленні', 'gset:toggle:-1001:pinnedStatus'],
     ]);
     expect(pairs(r[1]!)).toEqual([
       ['🖼 Картинка в закріпленому статусі —', 'gset:toggle:-1001:pinnedImage'],
+    ]);
+    expect(pairs(r[2]!)).toEqual([['⏰ Перше оповіщення: вимкнено', 'gset:time:-1001']]);
+    expect(pairs(r[3]!)).toEqual([
+      ['📣 Оповіщати про зміни графіка —', 'gset:toggle:-1001:notifyChanges'],
     ]);
     expect(r[r.length - 1]).toEqual([{ text: T.BACK_BTN, callback_data: 'gset:list' }]);
   });
@@ -134,11 +162,15 @@ describe('тексти екранів груп', () => {
       pinnedStatus: false,
       pinnedImage: true,
       lang: null,
+      firstNotifyTime: '09:00',
+      notifyChanges: true,
     });
     expect(text).toContain('👥 Будинок 5');
     expect(text).toContain('ID чату: -1001');
     expect(text).toContain('📌 Статус у закріпленому повідомленні: вимкнено');
     expect(text).toContain('🖼 Картинка в закріпленому статусі: увімкнено');
+    expect(text).toContain('⏰ Перше оповіщення щодня: 09:00');
+    expect(text).toContain('📣 Оповіщати про зміни графіка окремими повідомленнями: увімкнено');
   });
 
   it('GROUPS_SCREEN / GROUPS_EMPTY — ключові рядки', () => {

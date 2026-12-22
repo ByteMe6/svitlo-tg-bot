@@ -295,13 +295,14 @@ export function settingsSectionOf(item: string): SettingsKbSection {
 // --- «👥 Групи»: окремі налаштування груп (chat_state) --------------------------------
 
 /** Поля налаштувань групи, які перемикаються кнопками. */
-export type GroupSettingField = 'pinnedStatus' | 'pinnedImage';
+export type GroupSettingField = 'pinnedStatus' | 'pinnedImage' | 'notifyChanges';
 
 /** Розбір callback-а налаштувань групи: `gset:list|open|toggle|back`. */
 export type GroupCallback =
   | { action: 'list' }
   | { action: 'back' }
   | { action: 'open'; chatId: number }
+  | { action: 'time'; chatId: number }
   | { action: 'toggle'; chatId: number; field: GroupSettingField };
 
 /**
@@ -319,11 +320,18 @@ export function parseGroupCallback(data: string): GroupCallback | null {
     if (!Number.isInteger(chatId) || chatId === 0) return null;
     return { action: 'open', chatId };
   }
+  if (parts[0] === 'time' && parts.length === 2) {
+    const chatId = Number(parts[1]);
+    if (!Number.isInteger(chatId) || chatId === 0) return null;
+    return { action: 'time', chatId };
+  }
   if (parts[0] === 'toggle' && parts.length === 3) {
     const chatId = Number(parts[1]);
     if (!Number.isInteger(chatId) || chatId === 0) return null;
     const field = parts[2];
-    if (field !== 'pinnedStatus' && field !== 'pinnedImage') return null;
+    if (field !== 'pinnedStatus' && field !== 'pinnedImage' && field !== 'notifyChanges') {
+      return null;
+    }
     return { action: 'toggle', chatId, field };
   }
   return null;
@@ -343,7 +351,7 @@ export function groupListKb(
   return kb;
 }
 
-/** Екран налаштувань однієї групи: два перемикачі + «⬅️ Назад» до списку. */
+/** Екран налаштувань однієї групи: перемикачі, час першого оповіщення + «⬅️ Назад». */
 export function groupSettingsKb(
   chatId: number,
   gs: GroupSettings,
@@ -359,6 +367,16 @@ export function groupSettingsKb(
     .text(
       toggleLabel('🖼', t.GROUP_SET_PINNED_IMAGE, gs.pinnedImage),
       `gset:toggle:${chatId}:pinnedImage`,
+    )
+    .row()
+    .text(
+      `⏰ ${t.GROUP_SET_FIRST_TIME}: ${gs.firstNotifyTime ?? t.OFF_WORD}`,
+      `gset:time:${chatId}`,
+    )
+    .row()
+    .text(
+      toggleLabel('📣', t.GROUP_SET_NOTIFY_CHANGES, gs.notifyChanges),
+      `gset:toggle:${chatId}:notifyChanges`,
     )
     .row()
     .text(t.BACK_BTN, 'gset:list');

@@ -226,6 +226,9 @@ export class Watcher {
         ),
       );
 
+      // --- Групи: перше щоденне оповіщення за графіком групи ---
+      await this.handleGroupSchedules(result.schedules, now, today);
+
       // --- Ремонтні попередження (§10.8), не частіше ніж раз на 10 хв ---
       // Етап 14 (kyiv): ЗОЕ-ремонтів немає — пропускаємо без сервісу.
       if (this.deps.repairs) {
@@ -329,6 +332,119 @@ export class Watcher {
           await setChatState(this.deps.pool, target.id, `last_change_message:${queue}`, sent.message_id as number);
         } catch (err) {
           await this.handleSendError(target.id, err);
+        }
+      }
+    }
+
+    // --- Окремі повідомлення про зміни графіка в групи ---
+    await this.handleGroupChange(day, stored, changedQueues, now, updatedHhmm);
+  }
+
+  /** Групи з обраними групами (chat_state 'queues') та їхні налаштування. */
+  private async groupTargets(): Promise<
+    { chatId: number; queues: QueueId[]; gs: ReturnType<typeof loadGroupSettings> }[]
+  > {
+    const ids = new Set<number>([
+      ...(await listChatIdsWithState(this.deps.pool, 'settings')),
+      ...(await listChatIdsWithState(this.deps.pool, 'queues')),
+    ]);
+    const out: { chatId: number; queues: QueueId[]; gs: ReturnType<typeof loadGroupSettings> }[] = [];
+    for (const chatId of ids) {
+      if (!isGroupChatId(chatId)) continue;
+      const queues = await getChatState<QueueId[]>(this.deps.pool, chatId, 'queues');
+      if (!queues || queues.length === 0) continue;
+      const gs = loadGroupSettings(await getChatState(this.deps.pool, chatId, 'settings'));
+      out.push({ chatId, queues, gs });
+    }
+    return out;
+  }
+
+  /** Перше щоденне оповіщення в групи (час із налаштувань групи, catch-up 4 год). */
+  private async handleGroupSchedules(
+    schedules: DaySchedule[],
+    now: Date,
+    today: string,
+  ): Promise<void> {
+    const targets = await this.groupTargets();
+    const nowMin = toMinutes(hhmmKyiv(now));
+    for (const { chatId, queues, gs } of targets) {
+      if (!gs.firstNotifyTime) continue;
+      const targetMin = toMinutes(gs.firstNotifyTime);
+      if (nowMin < targetMin || nowMin >= targetMin + 240) continue;
+      const qKey = queues.join(',');
+      if (await hasSent(this.deps.pool, chatId, 'group_morning', today, qKey, '', 0)) continue;
+      const lang = gs.lang ?? 'uk';
+      const t = getT(lang);
+      const todayDay = schedules.find((s) => s.date === today) ?? null;
+      const updated = todayDay
+        ? todayDay.updatedAt ?? hhmmKyiv(todayDay.fetchedAt)
+        : null;
+      const lines = queues.map((q) => t.groupRangesLine(q, todayDay?.ranges[q] ?? []));
+      const text = t.groupMorningText(formatDateHuman(today, lang), updated, lines);
+      try {
+        await this.deps.bot.api.sendMessage(chatId, text);
+        await markSent(this.deps.pool, chatId, 'group_morning', today, qKey, '', 0);
+      } catch (err) {
+        await this.handleSendError(chatId, err);
+      }
+    }
+  }
+
+  /** Окремі повідомлення про зміни графіка в групах (якщо notifyChanges). */
+  private async handleGroupChange(
+    day: DaySchedule,
+    stored: StoredDay,
+    changedQueues: QueueId[],
+    now: Date,
+    updatedHhmm: string,
+  ): Promise<void> {
+    if (changedQueues.length === 0) return;
+    const today = dateKyiv(now);
+    const targets = await this.groupTargets();
+    for (const { chatId, queues, gs } of targets) {
+      if (!gs.notifyChanges) continue;
+      const lang = gs.lang ?? 'uk';
+      const t = getT(lang);
+      for (const queue of changedQueues) {
+        if (!queues.includes(queue)) continue;
+        const oldRanges = stored.ranges[queue] ?? [];
+        const newRanges = day.ranges[queue] ?? [];
+        const removed = oldRanges.filter((r) => !newRanges.some((n) => sameRangeList([n], [r])));
+        const added = newRanges.filter((r) => !oldRanges.some((o) => sameRangeList([o], [r])));
+        const variant: T.ChangeVariant = this.changeVariant(
+          day.date,
+          today,
+          oldRanges,
+          newRanges,
+          removed,
+          added,
+        );
+        const rangeKey = `${rangeString(removed)}|${rangeString(added)}`;
+        if (
+          await hasSent(this.deps.pool, chatId, 'schedule_change', day.date, queue, rangeKey, 0)
+        ) {
+          continue;
+        }
+        const nowWithoutLight =
+          variant === 'cancelled' || variant === 'tomorrow'
+            ? ''
+            : newRanges.length > 0
+              ? rangeString(newRanges)
+              : t.NO_OUTAGES_SHORT;
+        const text = t.scheduleChangeText({
+          variant,
+          queueTitle: t.kyivInlineGroupTitle(queue),
+          updatedHhmm,
+          removedHhmmRange: rangeString(removed),
+          addedHhmmRange: rangeString(added),
+          nowWithoutLight,
+        });
+        if (!text) continue;
+        try {
+          await this.deps.bot.api.sendMessage(chatId, text);
+          await markSent(this.deps.pool, chatId, 'schedule_change', day.date, queue, rangeKey, 0);
+        } catch (err) {
+          await this.handleSendError(chatId, err);
         }
       }
     }

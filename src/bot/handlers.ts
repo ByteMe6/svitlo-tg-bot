@@ -90,6 +90,7 @@ import {
 import {
   loadSettings,
   loadGroupSettings,
+  GROUP_FIRST_NOTIFY_TIMES,
   labelDisplay,
   mergedQueues,
   queueTitle,
@@ -1907,18 +1908,30 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
         await screenGroupSettings(ctx, gset.chatId);
         return;
       }
-      // Перемикач налаштування групи.
       const gs = await groupSettingsOf(gset.chatId);
+      if (gset.action === 'time') {
+        // Цикл годин першого оповіщення: 06:00…12:00 → вимкнено → 06:00…
+        const times = GROUP_FIRST_NOTIFY_TIMES;
+        const cur = gs.firstNotifyTime;
+        const idx = cur === null ? -1 : times.indexOf(cur);
+        const nextTime = idx === -1 ? times[0]! : idx === times.length - 1 ? null : times[idx + 1]!;
+        await saveGroupSettings(gset.chatId, { ...gs, firstNotifyTime: nextTime });
+        await screenGroupSettings(ctx, gset.chatId);
+        return;
+      }
+      // Перемикач налаштування групи.
       const next: GroupSettings =
         gset.field === 'pinnedStatus'
           ? { ...gs, pinnedStatus: !gs.pinnedStatus }
-          : { ...gs, pinnedImage: !gs.pinnedImage };
+          : gset.field === 'pinnedImage'
+            ? { ...gs, pinnedImage: !gs.pinnedImage }
+            : { ...gs, notifyChanges: !gs.notifyChanges };
       await saveGroupSettings(gset.chatId, next);
       if (gset.field === 'pinnedStatus' && !next.pinnedStatus) {
         // Статус у групі більше не оновлюється (§10.10); відпинаємо старий.
         await unpinTrackedStatusFor(gset.chatId);
         await setChatState(pool, gset.chatId, 'statusMsg', null);
-      } else if (next.pinnedStatus) {
+      } else if (gset.field !== 'notifyChanges' && next.pinnedStatus) {
         // Увімкнено статус/змінено картинку — одразу надсилаємо й закріплюємо
         // (як /status), а не чекаємо ручної команди.
         const published = await publishGroupStatus(

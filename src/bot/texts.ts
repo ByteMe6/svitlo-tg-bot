@@ -795,6 +795,27 @@ export const GROUP_FALLBACK_TITLE = (chatId: string | number): string => `Гру
 export const GROUP_SET_PINNED_STATUS = 'Статус у закріпленому повідомленні';
 /** Перемикач картинки статусу групи. */
 export const GROUP_SET_PINNED_IMAGE = 'Картинка в закріпленому статусі';
+/** Час першого щоденного оповіщення групи. */
+export const GROUP_SET_FIRST_TIME = 'Перше оповіщення';
+/** Перемикач окремих повідомлень про зміни графіка в групі. */
+export const GROUP_SET_NOTIFY_CHANGES = 'Оповіщати про зміни графіка';
+export const OFF_WORD = 'вимкнено';
+
+/** Перше щоденне оповіщення групи: заголовок + рядки груп. */
+export function groupMorningText(
+  dateHuman: string,
+  updated: string | null,
+  lines: string[],
+): string {
+  return `☀️ Графік на ${dateHuman}${updated ? ` · оновлено ${updated}` : ''}\n\n${lines.join('\n')}`;
+}
+
+/** Рядок графіка групи для групового оповіщення. */
+export function groupRangesLine(group: string, ranges: TimeRange[]): string {
+  return ranges.length > 0
+    ? `🔴 Група ${group}: ${fmtRanges(ranges)}`
+    : `🟢 Група ${group}: без відключень`;
+}
 
 /** Екран налаштувань однієї групи. */
 export function groupSettingsText(
@@ -808,8 +829,11 @@ ID чату: ${chatId}
 
 📌 Статус у закріпленому повідомленні: ${fmtOnOff(gs.pinnedStatus)}
 🖼 Картинка в закріпленому статусі: ${fmtOnOff(gs.pinnedImage)}
+⏰ Перше оповіщення щодня: ${gs.firstNotifyTime ?? OFF_WORD}
+📣 Оповіщати про зміни графіка окремими повідомленнями: ${fmtOnOff(gs.notifyChanges)}
 
-Натисніть кнопки, щоб змінити.`;
+Закріплений статус редагується без нових повідомлень. Перше оповіщення й
+зміни графіка — окремі повідомлення (можна вимкнути). Натисніть кнопки, щоб змінити.`;
 }
 
 /** §9.10.1: екран «⏰ Нагадування». */
