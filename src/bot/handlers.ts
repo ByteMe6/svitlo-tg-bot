@@ -925,9 +925,9 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     return { png, fp };
   }
 
-  /** Статус картинкою: підпис — текст статусу (ліміт caption — 1024 символи). */
-  async function sendStatusPhoto(
-    ctx: Context,
+  /** Статус картинкою в довільний чат (підпис — текст статусу ≤1024). */
+  async function sendStatusPhotoTo(
+    chatId: number,
     queue: QueueId,
     label: string | null,
     lang: 'uk' | 'ru',
@@ -935,25 +935,22 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
   ): Promise<{ msgId: number; fp: string }> {
     const { png, fp } = await statusImage(queue, label, lang);
     const file = new InputFile(png, `status-${queue}.png`);
-    const chatId = ctx.chat!.id;
     if (caption.length <= 1024) {
-      const msg = await ctx.api.sendPhoto(chatId, file, { ...SILENT, caption });
+      const msg = await bot.api.sendPhoto(chatId, file, { ...SILENT, caption });
       return { msgId: msg.message_id, fp };
     }
     // Довгий текст — окремим повідомленням (підпис у caption не вміститься).
-    const msg = await ctx.api.sendPhoto(chatId, file, SILENT);
-    await reply(ctx, caption);
+    const msg = await bot.api.sendPhoto(chatId, file, SILENT);
+    await bot.api.sendMessage(chatId, caption, SILENT);
     return { msgId: msg.message_id, fp };
   }
 
   /** Відпинити попереднє закріплене повідомлення статусу (best-effort). */
-  async function unpinTrackedStatus(ctx: Context): Promise<void> {
-    const chatId = ctx.chat?.id;
-    if (!chatId) return;
+  async function unpinTrackedStatusFor(chatId: number): Promise<void> {
     const oldId = await getChatState<number>(pool, chatId, 'statusMsg');
     if (!oldId) return;
     try {
-      await ctx.api.unpinChatMessage(chatId, oldId);
+      await bot.api.unpinChatMessage(chatId, oldId);
     } catch (err) {
       logger.debug({ err: String(err) }, 'unpinChatMessage пропущено');
     }
@@ -972,6 +969,75 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     await setChatState(pool, chatId, 'statusImageFp', null);
   }
 
+  /** Надіслати (та за потреби закріпити) статус у чат — спільне для /status
+   *  і перемикачів у налаштуваннях. Повертає false, якщо немає цілі. */
+  async function publishStatus(
+    chatId: number,
+    target: { queue: QueueId; label: string | null },
+    lang: 'uk' | 'ru',
+    opts: { pinnedStatus: boolean; pinnedImage: boolean; invokerId: number; isGroup: boolean },
+  ): Promise<void> {
+    const text = await statusBody(target.queue, target.label, lang);
+    if (opts.pinnedStatus) await unpinTrackedStatusFor(chatId);
+    let msgId: number | null = null;
+    let imageFp: string | null = null;
+    let useImage = opts.pinnedStatus && opts.pinnedImage;
+    if (useImage) {
+      try {
+        const photo = await sendStatusPhotoTo(chatId, target.queue, target.label, lang, text);
+        msgId = photo.msgId;
+        imageFp = photo.fp;
+      } catch (err) {
+        logger.warn({ err: String(err) }, 'картинка статусу: не надіслано');
+        useImage = false;
+      }
+    }
+    if (msgId === null) {
+      const msg = await bot.api.sendMessage(chatId, text, SILENT);
+      msgId = msg.message_id;
+    }
+    if (!opts.pinnedStatus) {
+      await setChatState(pool, chatId, 'statusMsg', null);
+      return;
+    }
+    await setChatState(pool, chatId, 'statusMsg', msgId);
+    await setChatState(pool, chatId, 'statusQueue', target.queue);
+    await setChatState(pool, chatId, 'statusLabel', target.label);
+    await setChatState(pool, chatId, 'statusMsgBy', opts.invokerId);
+    await setChatState(pool, chatId, 'statusImage', useImage ? '1' : '0');
+    await setChatState(pool, chatId, 'statusImageFp', imageFp);
+    await setChatState(pool, chatId, 'statusScope', opts.isGroup ? 'group' : 'private');
+    try {
+      await bot.api.pinChatMessage(chatId, msgId);
+    } catch (err) {
+      logger.debug({ err: String(err) }, 'pinChatMessage пропущено');
+    }
+  }
+
+  /** Опублікувати закріплений статус у групі за її налаштуваннями. */
+  async function publishGroupStatus(
+    chatId: number,
+    invokerId: number,
+    override?: { pinnedImage?: boolean },
+  ): Promise<boolean> {
+    const queues = await getChatState<QueueId[]>(pool, chatId, 'queues');
+    const queue = queues?.[0];
+    if (!queue) return false;
+    const gs = await groupSettingsOf(chatId);
+    await publishStatus(
+      chatId,
+      { queue, label: null },
+      gs.lang ?? 'uk',
+      {
+        pinnedStatus: gs.pinnedStatus,
+        pinnedImage: override?.pinnedImage ?? gs.pinnedImage,
+        invokerId,
+        isGroup: true,
+      },
+    );
+    return true;
+  }
+
   bot.command('status', async (ctx) => {
     if (!chatAllowed(ctx) || !ctx.from || !ctx.chat) return;
     await ensureUser(pool, ctx.from.id);
@@ -987,12 +1053,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const pinnedStatus = isPrivate(ctx)
       ? userSettings.pinnedStatus
       : gs?.pinnedStatus ?? true;
-    // Картинка має сенс лише для закріпленого статусу.
-    let pinnedImage = pinnedStatus
-      ? isPrivate(ctx)
-        ? userSettings.pinnedImage
-        : gs?.pinnedImage ?? true
-      : false;
+    const pinnedImage = isPrivate(ctx) ? userSettings.pinnedImage : gs?.pinnedImage ?? true;
     // У групі — черги чату (§9.17); у приваті — пріоритетна черга користувача.
     let target: { queue: QueueId; label: string | null } | null = null;
     if (isPrivate(ctx)) {
@@ -1007,45 +1068,12 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       await reply(ctx, getT(lang).STATUS_EMPTY);
       return;
     }
-    const text = await statusBody(target.queue, target.label, lang);
-    // Попереднє закріплене повідомлення — відпиніти, щоб не було двох (§9.15).
-    await unpinTrackedStatus(ctx);
-    let msgId: number;
-    let imageFp: string | null = null;
-    if (pinnedImage) {
-      try {
-        const photo = await sendStatusPhoto(ctx, target.queue, target.label, lang, text);
-        msgId = photo.msgId;
-        imageFp = photo.fp;
-      } catch (err) {
-        // Картинка не надіслалась — надсилаємо самий текст (§9.15).
-        logger.warn({ err: String(err) }, 'картинка статусу: не надіслано');
-        pinnedImage = false;
-        msgId = (await reply(ctx, text)).message_id;
-      }
-    } else {
-      msgId = (await reply(ctx, text)).message_id;
-    }
-    // §10.10: зберігаємо повідомлення статусу для автооновлення.
-    // «📌 Статус у закріпі» вимкнено — не піммо і не оновлюємо автоматично.
-    if (!pinnedStatus) {
-      await setChatState(pool, ctx.chat.id, 'statusMsg', null);
-      return;
-    }
-    await setChatState(pool, ctx.chat.id, 'statusMsg', msgId);
-    await setChatState(pool, ctx.chat.id, 'statusQueue', target.queue);
-    await setChatState(pool, ctx.chat.id, 'statusLabel', target.label);
-    await setChatState(pool, ctx.chat.id, 'statusMsgBy', ctx.from.id);
-    await setChatState(pool, ctx.chat.id, 'statusImage', pinnedImage ? '1' : '0');
-    await setChatState(pool, ctx.chat.id, 'statusImageFp', imageFp);
-    await setChatState(pool, ctx.chat.id, 'statusScope', isPrivate(ctx) ? 'private' : 'group');
-    // §9.15: закріплюємо — і в приватному чаті, і в групі; якщо пін
-    // недоступний — повідомлення все одно оновлюється (§10.10).
-    try {
-      await ctx.api.pinChatMessage(ctx.chat.id, msgId);
-    } catch (err) {
-      logger.debug({ err: String(err) }, 'pinChatMessage пропущено');
-    }
+    await publishStatus(ctx.chat.id, target, lang, {
+      pinnedStatus,
+      pinnedImage,
+      invokerId: ctx.from.id,
+      isGroup: !isPrivate(ctx),
+    });
   });
 
   // --- /deviations (§9.16): журнал відхилень -------------------------------------------
@@ -1886,13 +1914,23 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
           ? { ...gs, pinnedStatus: !gs.pinnedStatus }
           : { ...gs, pinnedImage: !gs.pinnedImage };
       await saveGroupSettings(gset.chatId, next);
-      if (gset.field === 'pinnedImage' && !next.pinnedImage) {
-        // Картинку вимкнено — прибираємо закріплене фото статусу.
-        await dropTrackedPhoto(gset.chatId);
-      }
       if (gset.field === 'pinnedStatus' && !next.pinnedStatus) {
-        // Статус у групі більше не оновлюється (§10.10).
+        // Статус у групі більше не оновлюється (§10.10); відпинаємо старий.
+        await unpinTrackedStatusFor(gset.chatId);
         await setChatState(pool, gset.chatId, 'statusMsg', null);
+      } else if (next.pinnedStatus) {
+        // Увімкнено статус/змінено картинку — одразу надсилаємо й закріплюємо
+        // (як /status), а не чекаємо ручної команди.
+        const published = await publishGroupStatus(
+          gset.chatId,
+          userId,
+          gset.field === 'pinnedImage' ? { pinnedImage: next.pinnedImage } : undefined,
+        );
+        if (!published) {
+          const groups = await knownGroups();
+          const title = groups[String(gset.chatId)]?.title || t.GROUP_FALLBACK_TITLE(String(gset.chatId));
+          await reply(ctx, t.GROUP_NEED_QUEUES(title));
+        }
       }
       await screenGroupSettings(ctx, gset.chatId);
       return;
@@ -1971,16 +2009,41 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
           const next = !settings.pinnedStatus;
           await patchSettings(pool, userId, { pinnedStatus: next });
           // §10.10: вимкнено — прибираємо особисте повідомлення статусу з
-          // автооновлення (у групах керує engine через statusMsgBy).
-          if (!next) await setChatState(pool, userId, 'statusMsg', null);
+          // автооновлення; увімкнено — одразу надсилаємо й закріплюємо.
+          if (!next) {
+            await unpinTrackedStatusFor(userId);
+            await setChatState(pool, userId, 'statusMsg', null);
+          } else {
+            const target = await primaryQueue(ctx);
+            if (target) {
+              await publishStatus(userId, target, settings.lang ?? 'uk', {
+                pinnedStatus: true,
+                pinnedImage: settings.pinnedImage,
+                invokerId: userId,
+                isGroup: false,
+              });
+            } else {
+              await reply(ctx, t.STATUS_EMPTY);
+            }
+          }
           break;
         }
         case 'pinnedImage': {
-          // §9.15: картинка в закріпленому статусі.
+          // §9.15: картинка в закріпленому статусі (частково — у users/group,
+          // потрібно враховувати ще не збережене значення settings.pinnedImage!).
           const next = !settings.pinnedImage;
           await patchSettings(pool, userId, { pinnedImage: next });
-          // Картинку вимкнено — прибираємо закріплене фото статусу.
-          if (!next) await dropTrackedPhoto(userId);
+          if (settings.pinnedStatus) {
+            const target = await primaryQueue(ctx);
+            if (target) {
+              await publishStatus(userId, target, settings.lang ?? 'uk', {
+                pinnedStatus: true,
+                pinnedImage: next,
+                invokerId: userId,
+                isGroup: false,
+              });
+            }
+          }
           break;
         }
         case 'cleanupOldChanges':

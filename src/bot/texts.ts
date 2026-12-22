@@ -1050,6 +1050,11 @@ export function kyivGroupsAddedLine(groups: string[]): string {
   return `✅ Групи ${groups.join(', ')} додано.`;
 }
 
+/** Підказка, коли у групі ввімкнули закріплений статус без обраної групи. */
+export function GROUP_NEED_QUEUES(title: string): string {
+  return `Щоб закріпити статус у групі «${title}», надішліть у ній /queues 20.1 (номер вашої групи).`;
+}
+
 // --- §9.11.4 / §4.4: кнопки екрана «поділитися» та списку адрес ----------------
 export const POSTER_BTN = "🖨 Оголошення для під'їзду";
 export const SEND_CHAT_BTN = '📨 Надіслати графік у чат';

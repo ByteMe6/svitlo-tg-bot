@@ -1029,6 +1029,11 @@ export function kyivGroupsAddedLine(groups: string[]): string {
   return `✅ Группы ${groups.join(', ')} добавлены.`;
 }
 
+/** Подсказка, если в группе включили закреплённый статус без выбранной группы. */
+export function GROUP_NEED_QUEUES(title: string): string {
+  return `Чтобы закрепить статус в группе «${title}», отправьте в ней /queues 20.1 (номер вашей группы).`;
+}
+
 // --- §9.11.4 / §4.4: кнопки екрана «поділитися» та списку адрес ----------------
 export const POSTER_BTN = '🖨 Объявление для подъезда';
 export const SEND_CHAT_BTN = '📨 Отправить график в чат';
