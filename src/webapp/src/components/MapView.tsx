@@ -351,12 +351,9 @@ export default function MapView({ lang, botUsername }: Props) {
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error('search'))))
         .then((j: { items?: SearchItem[] }) => {
           if (seq !== seqRef.current) return;
-          // Адреси без групи та з битими координатами не робимо клікабельними.
-          setResults(
-            (j.items ?? []).filter(
-              (it) => Boolean(it.groupKey) && hasValidCoordinates(it.lat, it.lng),
-            ),
-          );
+          // Показуємо й адреси без відомої групи (людина шукає свій будинок);
+          // відсікаємо лише биті координати.
+          setResults((j.items ?? []).filter((it) => hasValidCoordinates(it.lat, it.lng)));
         })
         .catch(() => {
           if (seq === seqRef.current) setResults([]);
@@ -369,7 +366,7 @@ export default function MapView({ lang, botUsername }: Props) {
   }, [query]);
 
   const pickResult = useCallback((it: SearchItem) => {
-    if (!it.groupKey || !hasValidCoordinates(it.lat, it.lng)) return;
+    if (!hasValidCoordinates(it.lat, it.lng)) return;
     hapticSelection();
     const p: MapPoint = {
       id: `${it.street}|${it.house}|${it.lat}|${it.lng}`,
@@ -402,7 +399,10 @@ export default function MapView({ lang, botUsername }: Props) {
   );
 
   const statusOf = useCallback(
-    (group: string, min: number): { cls: 'out' | 'power'; text: string; hint: string } => {
+    (group: string, min: number): { cls: 'out' | 'power' | 'unknown'; text: string; hint: string } => {
+      if (!group) {
+        return { cls: 'unknown', text: `⚪ ${d.mapQueueUnknown}`, hint: '' };
+      }
       const ranges = rangesOf(group);
       const end = currentOutageEnd(ranges, min);
       if (end !== null) {
@@ -470,12 +470,14 @@ export default function MapView({ lang, botUsername }: Props) {
     let drawn = 0;
     for (const p of points.values()) {
       if (drawn >= MAX_MARKERS) break;
-      // Сірі точки з невідомою групою та биті координати взагалі не малюємо.
-      if (!p.group || !hasValidCoordinates(p.lat, p.lng)) continue;
-      const ranges = rangesOf(p.group);
-      const cls = outageAt(ranges, mapMinute) ? 'out' : 'power';
-      const color = cls === 'out' ? '#ef4444' : '#22c55e';
+      if (!hasValidCoordinates(p.lat, p.lng)) continue;
       const isSel = selected?.id === p.id;
+      // Сірі точки з невідомою групою масово не малюємо — лише обрану
+      // (знайдену пошуком) адресу, щоб людина бачила свій будинок на карті.
+      if (!p.group && !isSel) continue;
+      const ranges = p.group ? rangesOf(p.group) : [];
+      const cls = outageAt(ranges, mapMinute) ? 'out' : 'power';
+      const color = !p.group ? '#94a3b8' : cls === 'out' ? '#ef4444' : '#22c55e';
       const marker = L.circleMarker([p.lat, p.lng], {
         renderer,
         radius: isSel ? radius + 4 : radius,
@@ -495,7 +497,7 @@ export default function MapView({ lang, botUsername }: Props) {
     }
   }, [points, mapMinute, selected, rangesOf]);
 
-  const selectedStatus = selected?.group ? statusOf(selected.group, minute) : null;
+  const selectedStatus = selected ? statusOf(selected.group, minute) : null;
   const selectedRanges = selected?.group ? rangesOf(selected.group) : [];
 
   return (
@@ -520,7 +522,7 @@ export default function MapView({ lang, botUsername }: Props) {
                 <li key={`${it.street}|${it.house}|${i}`}>
                   <button type="button" onClick={() => pickResult(it)}>
                     {it.street}, {it.house}
-                    {it.groupKey ? ` · ${d.mapGroup(it.groupKey)}` : ''}
+                    {it.groupKey ? ` · ${d.mapGroup(it.groupKey)}` : ` · ${d.mapQueueUnknown}`}
                   </button>
                 </li>
               ))}

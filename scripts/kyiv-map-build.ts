@@ -361,7 +361,8 @@ function pickHouse(
     let score = 0;
     if (n === target) score = 100;
     else if (n.replace(/[ввод\s].*$/, '') === target) score = 60;
-    else if (n.startsWith(target) || target.startsWith(n)) score = 40;
+    else if (n.startsWith(target) && !/\d/.test(n[target.length] ?? '')) score = 40;
+    else if (target.startsWith(n) && !/\d/.test(target[n.length] ?? '')) score = 40;
     if (score > 0 && (!best || score > best.score)) best = { ...it, score };
   }
   return best ? { id: best.id, value: best.value } : null;
@@ -407,22 +408,10 @@ async function resolveAddresses(pool: Pool, limit: number | null): Promise<void>
     return p;
   }
 
-  // Кеш «id вулиці ДТЕК → усі будинки»: один запит houses на вулицю замість
-  // запиту на кожен будинок (78k адрес → ~3k запитів).
-  const housesCache = new Map<number, Promise<Awaited<ReturnType<typeof fetchKyivHouses>>>>();
-  function getDtekHouses(streetId: number) {
-    let p = housesCache.get(streetId);
-    if (!p) {
-      p = withRetry(() => fetchKyivHouses(streetId, '', { timeoutMs: HTTP_TIMEOUT })).catch(
-        () => [],
-      );
-      housesCache.set(streetId, p);
-    }
-    return p;
-  }
-
   // Глобальна черга з обмеженою паралельністю (вулиці з 1 будинком теж
   // не блокують інші), оновлення в БД — пакетами.
+  // УВАГА: houses з порожнім query віддає лише перші 20 будинків, тому
+  // запитуємо конкретний номер будинку.
   // Помірна паралельність: при CONC≥30 ДТЕК віддає антибот-челендж.
   const CONC = Number(process.env.KYIV_RESOLVE_CONC ?? 8);
   let resolved = 0;
@@ -456,7 +445,9 @@ async function resolveAddresses(pool: Pool, limit: number | null): Promise<void>
       try {
         const dtekStreet = await getDtekStreet(item.street);
         if (!dtekStreet) continue;
-        const houses = await getDtekHouses(dtekStreet.id);
+        const houses = await withRetry(() =>
+          fetchKyivHouses(dtekStreet.id, item.house, { timeoutMs: HTTP_TIMEOUT }),
+        );
         const house = pickHouse(houses, item.house);
         if (!house) continue;
         const ref = await withRetry(() =>
