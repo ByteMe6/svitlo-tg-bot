@@ -93,11 +93,14 @@ export default function Dial({ ranges, cancelledRanges = [], nowMin, d, animateK
       })),
     [ranges],
   );
+  // Точки скасованих інтервалів — дрібні, всередині кільця (не торкаються
+  // смуги графіка): радіус на 10 менший за внутрішній край кільця.
+  const DOTS_R = R - STROKE / 2 - 10;
   const cancelledArcs = useMemo(
     () =>
       cancelledRanges.map((r, i) => ({
         key: i,
-        path: arcPath(R, degOf(hhmmToMin(r.start)), degOf(hhmmToMin(r.end))),
+        path: arcPath(DOTS_R, degOf(hhmmToMin(r.start)), degOf(hhmmToMin(r.end))),
       })),
     [cancelledRanges],
   );
@@ -149,8 +152,8 @@ export default function Dial({ ranges, cancelledRanges = [], nowMin, d, animateK
             d={a.path}
             fill="none"
             stroke="#2dd4bf"
-            strokeWidth={5}
-            strokeDasharray="3 7"
+            strokeWidth={4.5}
+            strokeDasharray="0.01 15"
             strokeLinecap="round"
           />
         ))}
