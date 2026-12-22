@@ -417,10 +417,14 @@ export class KyivChannelPublisher {
 
   private async pinFresh(msgId: number): Promise<void> {
     const pinned = await getAppState<number>(this.deps.pool, 'channel:pinned');
+    if (pinned && pinned !== msgId) {
+      // Старий пін міг бути вже видалений (міграція поста) — не даємо цій
+      // помилці зірвати закріплення нового поста.
+      await this.deps.bot.api
+        .unpinChatMessage(this.deps.channelId, pinned)
+        .catch(() => undefined);
+    }
     try {
-      if (pinned && pinned !== msgId) {
-        await this.deps.bot.api.unpinChatMessage(this.deps.channelId, pinned);
-      }
       await this.deps.bot.api.pinChatMessage(this.deps.channelId, msgId);
       await setAppState(this.deps.pool, 'channel:pinned', msgId);
     } catch (err) {
