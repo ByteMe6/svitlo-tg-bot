@@ -13,22 +13,20 @@ import { getT } from './locale.js';
 import { DONATE_STARS } from './texts.js';
 
 /** Головне reply-меню: 3 ряди × 3 (ТЗ §4.3). Ніколи не змінюється (§4.2.2).
- *  kyiv-режим: прибираємо «🗺 Карта» (ЗОЕ-мережі в Києві немає). */
+ *  «🗺 Карта» є і в київському режимі (інтерактивна карта за адресами). */
 export function mainMenu(
   lang: 'uk' | 'ru' = 'uk',
-  opts?: { kyiv?: boolean },
+  _opts?: { kyiv?: boolean },
 ): Keyboard {
   const t = getT(lang);
-  const kb = new Keyboard()
+  return new Keyboard()
     .text(t.SIGNATURES.check).text(t.SIGNATURES.today).text(t.SIGNATURES.tomorrow)
     .row()
-    .text(t.MENU_BTN_ADDRESSES).text(t.WHY_TITLE);
-  if (!opts?.kyiv) kb.text(t.MENU_BTN_MAP);
-  kb.row()
+    .text(t.MENU_BTN_ADDRESSES).text(t.WHY_TITLE).text(t.MENU_BTN_MAP)
+    .row()
     .text(t.MENU_BTN_SETTINGS).text(t.MORE_TITLE).text(t.MENU_BTN_SUPPORT)
     .resized()
     .persistent();
-  return kb;
 }
 
 /** §9.0: вибір мови при першому запуску (назви мов однакові — без lang). */
