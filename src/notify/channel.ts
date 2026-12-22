@@ -29,6 +29,11 @@ import {
   type GroupSchedules,
 } from './channel-post.js';
 import { renderKyivDayImage } from './channel-image.js';
+
+/** Версія формату тексту поста: зміна → примусове перередагування наявного поста. */
+const POST_TEXT_VERSION = 't2';
+const postFp = (r: Record<string, unknown>): string =>
+  `${POST_TEXT_VERSION}|${fingerprintRanges(r as never)}`;
 import { formatDateHuman } from '../bot/format.js';
 
 /** Стан поста дня/завтра в app_state. */
@@ -130,7 +135,7 @@ export class KyivChannelPublisher {
     if (tmState) {
       const ranges = day?.ranges ?? tmState.ranges;
       const updatedAtHhmm = day?.updatedAt ?? tmState.updatedAtHhmm;
-      const fp = fingerprintRanges(ranges);
+      const fp = postFp(ranges);
       const text = formatKyivDayPost({
         dateIso: today,
         kind: 'today',
@@ -248,7 +253,7 @@ export class KyivChannelPublisher {
     }
     const day = await loadDaySchedule(this.deps.pool, dateIso);
     if (!day) return;
-    const fp = fingerprintRanges(day.ranges);
+    const fp = postFp(day.ranges);
     if (fp === state.fingerprint && !closed) return; // без змін — без редагувань
 
     const diff = diffKyivSchedules(state.ranges, day.ranges);
@@ -306,7 +311,7 @@ export class KyivChannelPublisher {
         key,
         {
           msgId: msg.message_id,
-          fingerprint: fingerprintRanges(ranges),
+          fingerprint: postFp(ranges),
           ranges,
           updatedAtHhmm,
           changeLog: [],
