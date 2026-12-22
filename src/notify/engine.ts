@@ -184,7 +184,8 @@ export class Watcher {
         today,
       });
       if (!result) {
-        this.scheduleNext();
+        // Наступний запуск — у finally нижче (раніше scheduleNext тут давав
+        // подвійний таймер: при недоступному джерелі цикли множились → CPU 100%).
         return;
       }
       await saveDaySchedules(this.deps.pool, result.schedules);
