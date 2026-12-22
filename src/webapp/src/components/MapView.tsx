@@ -30,7 +30,8 @@ const SEARCH_DEBOUNCE_MS = 300;
 
 /** Поділ запиту на вулицю та номер будинку: «Хрещатик 22», «Хрещатик, 22а». */
 function splitHouseQuery(q: string): { street: string; house: string } {
-  const m = /^(.*?)[\s,]+(\d[\w/.-]*)$/.exec(q.trim());
+  // Номер може містити кириличну літеру («22а») — будь-які не-розділювачі.
+  const m = /^(.*?)[\s,]+(\d[^\s,;]*)$/.exec(q.trim());
   return { street: (m?.[1] ?? q).trim(), house: (m?.[2] ?? '').trim() };
 }
 
