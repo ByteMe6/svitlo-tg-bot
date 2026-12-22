@@ -905,7 +905,9 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     } else {
       kb.row().text(t.CHANNEL_BTN, 'stub:channel');
     }
-    kb.row().url(t.SUPPORT_BTN, config.SUPPORT_URL);
+    // «Підтримати» — екран донату зірками (порожній SUPPORT_URL бота
+    // Telegram відхиляв: «Text buttons are not allowed» — /share не працював).
+    kb.row().text(t.SUPPORT_BTN, 'more:support');
     await reply(ctx, t.shareText(q), { reply_markup: kb });
   }
 
