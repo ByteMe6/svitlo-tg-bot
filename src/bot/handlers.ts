@@ -179,6 +179,42 @@ const GROUP_COMMANDS = new Set(['start', 'status', 'queues', 'help']);
 /** Тип статті для inline-відповідей (grammy не ре-експортує його напряму). */
 type InlineArticle = ReturnType<ReturnType<typeof InlineQueryResultBuilder.article>['text']>;
 
+type KnownGroup = { title: string; at: string };
+
+/**
+ * Прибрати дублікати відомих груп за назвою (Telegram при підвищенні бота
+ * до адміна переводить групу в супергрупу з новим id — у knownGroups
+ * лишаються обидва записи). Залишаємо свіжіший; при рівному часі —
+ * супергрупу (-100…).
+ */
+export function dedupeKnownGroups(raw: Record<string, KnownGroup>): Record<string, { title: string; at: string }> {
+  const out: Record<string, { title: string; at: string }> = {};
+  const byTitle = new Map<string, string>();
+  for (const [id, g] of Object.entries(raw)) {
+    const norm = (g?.title ?? '').trim().toLowerCase();
+    if (!norm) {
+      out[id] = g;
+      continue;
+    }
+    const prevId = byTitle.get(norm);
+    if (!prevId) {
+      byTitle.set(norm, id);
+      out[id] = g;
+      continue;
+    }
+    const prev = out[prevId]!;
+    const newer =
+      (g.at ?? '') > (prev.at ?? '') ||
+      ((g.at ?? '') === (prev.at ?? '') && id.startsWith('-100') && !prevId.startsWith('-100'));
+    if (newer) {
+      delete out[prevId];
+      out[id] = g;
+      byTitle.set(norm, id);
+    }
+  }
+  return out;
+}
+
 export function registerHandlers(bot: Bot, deps: BotDeps): void {
   const { pool, config, schedules, repairs } = deps;
   /** Етап 14: київський режим — адреси через API Yasno/ДТЕК, без сітки черг. */
@@ -255,15 +291,17 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       title: ctx.chat.title ?? '',
       at: new Date().toISOString(),
     };
-    await setAppState(pool, 'knownGroups', groups);
+    // При підвищенні до адміна Telegram може перевести групу в супергрупу
+    // (новий id) — прибираємо дублікат за назвою.
+    await setAppState(pool, 'knownGroups', dedupeKnownGroups(groups));
   }
 
   // --- «👥 Групи»: налаштування груп (chat_state) ---------------------------------------
 
   /** Відомі групи (app_state 'knownGroups'). */
   async function knownGroups(): Promise<Record<string, { title: string; at: string }>> {
-    return (
-      (await getAppState<Record<string, { title: string; at: string }>>(pool, 'knownGroups')) ?? {}
+    return dedupeKnownGroups(
+      (await getAppState<Record<string, { title: string; at: string }>>(pool, 'knownGroups')) ?? {},
     );
   }
 
@@ -2495,8 +2533,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     // §6.8: «🏠 У чат будинку» — список груп, де є бот.
     if (data === 'home:pick') {
       await answer();
-      const groups =
-        (await getAppState<Record<string, { title: string }>>(pool, 'knownGroups')) ?? {};
+      const groups = await knownGroups();
       const entries = Object.entries(groups);
       if (entries.length === 0) {
         await reply(ctx, t.homeChatAdd(config.BOT_USERNAME));

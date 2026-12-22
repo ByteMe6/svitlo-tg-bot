@@ -201,3 +201,25 @@ describe('«☰ Ще» → розробник', () => {
     expect(withoutTags).not.toContain('>');
   });
 });
+
+describe('dedupeKnownGroups (група не дублюється після підвищення бота до адміна)', () => {
+  it('лишає свіжіший запис із тим самим заголовком', async () => {
+    const { dedupeKnownGroups } = await import('../src/bot/handlers.js');
+    const out = dedupeKnownGroups({
+      '-111': { title: 'Будинок 5', at: '2026-12-22T10:00:00Z' },
+      '-100222': { title: 'Будинок 5', at: '2026-12-22T10:05:00Z' },
+      '-333': { title: 'Будинок 6', at: '2026-12-22T09:00:00Z' },
+    });
+    expect(Object.keys(out).sort()).toEqual(['-100222', '-333']);
+    expect(out['-100222']!.title).toBe('Будинок 5');
+  });
+
+  it('при однаковому часі віддає перевагу супергрупі (-100…)', async () => {
+    const { dedupeKnownGroups } = await import('../src/bot/handlers.js');
+    const out = dedupeKnownGroups({
+      '-111': { title: 'Дім', at: '2026-12-22T10:00:00Z' },
+      '-100222': { title: 'Дім', at: '2026-12-22T10:00:00Z' },
+    });
+    expect(Object.keys(out)).toEqual(['-100222']);
+  });
+});
