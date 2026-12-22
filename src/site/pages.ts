@@ -310,10 +310,47 @@ const streetHead=document.getElementById('streetHead');
 const housesEl=document.getElementById('houses');
 let seq=0,timer=null;
 function splitHouse(q){const m=/^(.*?)[\\s,]+(\\d[^\\s,;]*)$/.exec(q.trim());return {street:(m?m[1]:q).trim(),house:m?m[2]:''};}
+function toMin(s){const p=String(s).split(':').map(Number);return (p[0]||0)*60+(p[1]||0);}
+function isOff(ranges,m){return (ranges||[]).some(r=>m>=toMin(r.start)&&m<toMin(r.end));}
+let localItems=[];
+async function loadLocalStreet(street){
+  streetBox.hidden=false;
+  streetHead.innerHTML='<strong>'+esc(street)+'</strong>';
+  housesEl.innerHTML='<li class="hint">Завантаження…</li>';
+  try{
+    const [r,s]=await Promise.all([
+      fetch('/api/map/search?q='+encodeURIComponent(street)),
+      fetch('/api/map/schedule')
+    ]);
+    const j=await r.json();const sch=await s.json();
+    const items=(j.items||[]).filter(x=>x.street===street);
+    if(!items.length){housesEl.innerHTML='<li class="hint">Будинків не знайдено.</li>';return;}
+    const m=sch.minute||0;const ranges=sch.ranges||{};
+    const offNow=items.filter(h=>isOff(ranges[h.groupKey],m)).length;
+    streetHead.innerHTML='<strong>'+esc(street)+'</strong><div class="hint">Будинків: '+items.length+' · зараз без світла: '+offNow+' · дані зі снімка</div>';
+    housesEl.innerHTML=items.map(h=>{
+      const rs=ranges[h.groupKey]||[];
+      return '<li class="house"><span class="h-name">'+esc(h.house)+'</span><span class="h-group">'+(h.groupKey?'група '+esc(h.groupKey):'група невідома')+'</span><span class="h-times">'+(isOff(rs,m)?'🔴 ':'🟢 ')+(rs.length?esc(rs.map(x=>x.start+'–'+x.end).join(', ')):'без відключень')+'</span></li>';
+    }).join('');
+  }catch(e){housesEl.innerHTML='<li class="hint">Помилка завантаження.</li>';}
+}
 async function searchStreets(){
   const st=splitHouse(qEl.value).street;
   if(st.length<2){sug.innerHTML='';return;}
   const my=++seq;
+  // 1) Локальний снімок адрес (без звернень до ДТЕК)
+  try{
+    const lr=await fetch('/api/map/search?q='+encodeURIComponent(qEl.value.trim()));
+    const lj=await lr.json();
+    if(my!==seq)return;
+    localItems=lj.items||[];
+    if(localItems.length){
+      sug.innerHTML=localItems.map((it,i)=>'<li><button type="button" data-local="'+i+'">'+esc(it.street)+', '+esc(it.house)+(it.groupKey?' · група '+esc(it.groupKey):'')+'</button></li>').join('');
+      hint.textContent='Оберіть адресу:';
+      return;
+    }
+  }catch(e){}
+  // 2) Резерв: живий довідник ДТЕК (якщо адреси ще немає у снімку)
   try{
     const r=await fetch('/api/streets?q='+encodeURIComponent(st));
     const j=await r.json();
@@ -324,6 +361,13 @@ async function searchStreets(){
 }
 qEl.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(searchStreets,300);});
 sug.addEventListener('click',e=>{
+  const bl=e.target.closest('button[data-local]');
+  if(bl){
+    const it=localItems[Number(bl.dataset.local)];if(!it)return;
+    sug.innerHTML='';
+    loadLocalStreet(it.street);
+    return;
+  }
   const b=e.target.closest('button[data-id]');if(!b)return;
   sug.innerHTML='';
   loadHouses(Number(b.dataset.id),b.dataset.name,splitHouse(qEl.value).house);

@@ -11,6 +11,7 @@ import type { ScheduleService } from './bot/schedule-service.js';
 import { validateInitData } from './api/initdata.js';
 import { RateLimiter } from './api/rate-limit.js';
 import { createApiRouter, type AuthedRequest } from './api/routes.js';
+import { createPublicMapRouter } from './api/map-public.js';
 import { getQrSvg, normalizePosterParams, qrDeepLink, renderPosterPage } from './poster.js';
 import { BOT_USERNAME_DEFAULT } from './config.js';
 import { recordAnalytics } from './storage/analytics.js';
@@ -151,6 +152,10 @@ export function startServer(port: number, pool: Pool, deps: ServerDeps): Server 
     }
     next();
   }
+
+  // Публічні кешовані ендпоінти карти (офлайн-снімок адрес) — ДО auth,
+  // щоб їх могли кешувати CDN/браузер без заголовка Authorization.
+  app.use('/api', createPublicMapRouter(pool));
 
   app.use(
     '/api',

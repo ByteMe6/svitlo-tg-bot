@@ -82,6 +82,8 @@ describe('renderMapPage', () => {
     expect(html).toContain('Введіть адресу');
     expect(html).toContain('/api/streets?q=');
     expect(html).toContain('/api/houses?streetId=');
+    expect(html).toContain('/api/map/search?q=');
+    expect(html).toContain('/api/map/schedule');
     expect(html).toContain('t.me/CheckEnergyKyivBot');
   });
 });

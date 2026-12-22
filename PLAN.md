@@ -353,3 +353,30 @@ RU до `typeof uk`). Тестів 216; tsc/vitest/build чисті (backend і 
 | Логи | pino JSON, рівень з `LOG_LEVEL` |
 | Час | `TZ=Europe/Kyiv` встановлюється процесу на старті |
 | Київ (етап 14) | нове джерело `sources/kyiv-yasno.ts`: JSON-API Yasno/ДТЕК `app.yasno.ua/api/blackout-service/public/shutdowns` (регіон 25, ДСО 902), без автентифікації; адресна модель без вибору черги; парсери ЗОЕ лишаються в коді невикористаними |
+
+## Карта Києва без навантаження на сервер (22.12.2026)
+
+- [x] **Офлайн-снімок адрес** — міграція v9 `kyiv_address`
+  (`osm_key, street, house, lat, lng, street_id, house_id, group_key,
+  resolved_at`), 78 971 адреса Києва з OSM-екстракта BBBike (parsed
+  офлайн, `scripts/kyiv-map-build.ts --osm-file Kiew.osm.gz`), 2 914
+  вулиць, 96 тайлів сітки 0.05°.
+- [x] **Резолвер груп** (`--resolve`): довідник ДТЕК/Yasno
+  (streets → houses → group), черга за відстанню до центру, пакетні
+  UPDATE, конфіг `KYIV_RESOLVE_CONC`; адреси без групи показуються сірим
+  («група невідома»), не блокують карту. Через DDoS-челендж ДТЕК після
+  агресивного резолву — запускати помірно (≤10–20 конц.) після паузи.
+- [x] **Кешовані публічні ендпоінти** (`src/api/map-public.ts`):
+  `/api/map/meta` (версія/сітка/лічильники, 5 хв),
+  `/api/map/schedule` (60 груп, 20 с), `/api/map/tile/:tx/:ty`
+  (компактні кортежі, `?v=` → immutable 1 рік + процесний LRU 60 с),
+  `/api/map/search` (локальний пошук у снімку). Без auth, без
+  ДТЕК/Nominatim; змонтовано і в основному сервері, і в `site`.
+- [x] **WebApp «Карта»**: `MapView.tsx` переписано на тайли видимої
+  області + Canvas-рендерер Leaflet (до 12k маркерів), статус🔴/🟢
+  рахується локально з `/api/map/schedule`, «▶ Програти день» без
+  запитів; пошук локальний; порожні групи — сірі.
+- [x] **Сайт `/map`**: спершу локальний пошук `/api/map/search` +
+  `/api/map/schedule`, старий довідник ДТЕК — лише резерв.
+- [x] Тести: `test/kyiv-map.test.ts` (тайли/мета/пошук), оновлено
+  `test/site-pages.test.ts`; 317 green, tsc/build чисті.

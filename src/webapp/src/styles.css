@@ -1012,6 +1012,11 @@ body {
   font-weight: 600;
 }
 
+.map-status.unknown {
+  color: var(--hint);
+  font-weight: 600;
+}
+
 .map-house-hours {
   display: flex;
   flex-wrap: wrap;

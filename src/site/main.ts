@@ -11,6 +11,7 @@ import { kyivGroupKey, type KyivAddressItem } from '../sources/kyiv-yasno.js';
 import { addDays, dateKyiv, hhmmKyiv } from '../core/time.js';
 import { logger } from '../logger.js';
 import { renderHomePage, renderMapPage } from './pages.js';
+import { createPublicMapRouter } from '../api/map-public.js';
 import type { TimeRange } from '../model/types.js';
 
 const PORT = Number(process.env.SITE_PORT ?? 3001);
@@ -72,6 +73,9 @@ app.get('/map', (_req: Request, res: Response) => {
   res.set('Cache-Control', 'no-cache');
   res.type('html').send(renderMapPage({ botUsername: BOT_USERNAME }));
 });
+
+// Карта Києва: офлайн-снімок адрес (тайли/мета/пошук) — без ДТЕК на запиті.
+app.use('/api', createPublicMapRouter(pool));
 
 app.get('/api/streets', async (req: Request, res: Response) => {
   const q = String(req.query.q ?? '').trim();

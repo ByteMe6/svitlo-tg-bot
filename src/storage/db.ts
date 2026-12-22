@@ -215,6 +215,33 @@ CREATE TABLE IF NOT EXISTS kyiv_geo (
 );
 `,
   },
+  {
+    // Карта Києва без навантаження на сервер: офлайн-снімок адрес
+    // (OSM-координати + група ДТЕК/Yasno), роздається статичними
+    // тайлами з довгим кешем. Запитів до ДТЕК/Nominatim при перегляді
+    // карти немає — лише читання готових тайлів і графіка 60 груп.
+    // group_key = '' означає «група ще не визначена» (сіра точка).
+    version: 9,
+    sql: `
+CREATE TABLE IF NOT EXISTS kyiv_address (
+  osm_key     text PRIMARY KEY,
+  street      text NOT NULL,
+  house       text NOT NULL,
+  lat         double precision NOT NULL,
+  lng         double precision NOT NULL,
+  street_id   integer,
+  house_id    integer,
+  group_key   text NOT NULL DEFAULT '',
+  precision   text NOT NULL DEFAULT 'exact',
+  resolved_at timestamptz,
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_kyiv_address_latlng ON kyiv_address (lat, lng);
+CREATE INDEX IF NOT EXISTS idx_kyiv_address_street_id ON kyiv_address (street_id);
+CREATE INDEX IF NOT EXISTS idx_kyiv_address_group ON kyiv_address (group_key);
+CREATE INDEX IF NOT EXISTS idx_kyiv_address_street_lower ON kyiv_address (lower(street));
+`,
+  },
 ];
 
 export async function migrate(pool: Pool): Promise<void> {
