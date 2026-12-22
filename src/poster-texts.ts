@@ -32,6 +32,11 @@ export type PosterPageOptions = {
   address: string | null;
   queues: QueueId[];
   qrSvg: string;
+  /**
+   * Етап 14 (kyiv): без сітки чекбоксів ЗОЕ-черг — у Києві черга визначається
+   * адресою автоматично (Yasno), тож у формі лишаються лише адреса та друк.
+   */
+  kyiv?: boolean;
 };
 
 /**
@@ -68,13 +73,21 @@ export function renderPosterPage(opts: PosterPageOptions): string {
       `<div class="strip"><span>@${escapeHtml(botUsername)}</span>${stripQueueLine}</div>`,
   ).join('');
 
-  // Чекбокси черг 1.1…6.2 з поточним станом вибору.
-  const checkboxes = ALL_QUEUE_IDS.map(
-    (q) =>
-      `<label class="qcheck"><input type="checkbox" name="q" value="${q}"${
-        queues.includes(q) ? ' checked' : ''
-      }><span>${q}</span></label>`,
-  ).join('');
+  // Чекбокси черг 1.1…6.2 з поточним станом вибору. Етап 14 (kyiv): у
+  // київському режимі сітки черг немає — черга визначається адресою.
+  const checkboxes = opts.kyiv
+    ? ''
+    : ALL_QUEUE_IDS.map(
+        (q) =>
+          `<label class="qcheck"><input type="checkbox" name="q" value="${q}"${
+            queues.includes(q) ? ' checked' : ''
+          }><span>${q}</span></label>`,
+      ).join('');
+  const queuePicker = opts.kyiv
+    ? ''
+    : `  <div class="q-caption">Черга (можна кілька, якщо будинок у кількох):</div>
+  <div class="qchecks">${checkboxes}</div>
+`;
 
   return `<!doctype html>
 <html lang="uk">
@@ -168,13 +181,15 @@ export function renderPosterPage(opts: PosterPageOptions): string {
   <label class="field" for="addr">Адреса будинку</label>
   <input id="addr" type="text" name="a" maxlength="80"
     placeholder="Наприклад: Хрещатик, 22" value="${address ? escapeHtml(address) : ''}">
-  <div class="q-caption">Черга (можна кілька, якщо будинок у кількох):</div>
-  <div class="qchecks">${checkboxes}</div>
-  <div class="btn-row">
+${queuePicker}  <div class="btn-row">
     <button class="btn btn--primary" type="submit">Оновити аркуш</button>
     <button class="btn" type="button" id="printBtn">🖨 Друкувати</button>
   </div>
-  <div class="hint">Не знаєте черги? <a href="/cherha-za-adresoiu/">Знайдіть її за адресою.</a></div>
+  <div class="hint">${
+    opts.kyiv
+      ? 'Чергу бот визначить сам за адресою — просто вкажіть її вище.'
+      : 'Не знаєте черги? <a href="/cherha-za-adresoiu/">Знайдіть її за адресою.</a>'
+  }</div>
 </form>
 
 <div class="sheet-wrap" id="sheetWrap">

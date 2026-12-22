@@ -29,6 +29,8 @@ export type ServerDeps = {
   mapStyleUrl?: string;
   /** Публичный хост сайту (WEBAPP_BASE_URL) — футер постера (ТЗ §11.3). */
   siteUrl?: string;
+  /** Етап 14: київський режим — Yasno-черги, постер без чекбоксів ЗОЕ. */
+  kyivMode?: boolean;
 };
 
 /** ТЗ §13: 60 запитів/хвилину на користувача. */
@@ -56,13 +58,23 @@ export function startServer(port: number, pool: Pool, deps: ServerDeps): Server 
   const sendPoster = async (req: Request, res: Response): Promise<void> => {
     try {
       const sp = new URLSearchParams(req.originalUrl.split('?').slice(1).join('?'));
-      const { address, queues } = normalizePosterParams(sp);
+      // Етап 14 (kyiv): у query приймаємо й ключі Yasno ('20.1' і т.п.).
+      const { address, queues } = normalizePosterParams(sp, deps.kyivMode === true);
       const qrSvg = await getQrSvg(qrDeepLink(posterUsername, queues));
       res
         .status(200)
         .set('Content-Type', 'text/html; charset=utf-8')
         .set('Cache-Control', 'public, max-age=60')
-        .send(renderPosterPage({ botUsername: posterUsername, siteUrl: deps.siteUrl, address, queues, qrSvg }));
+        .send(
+          renderPosterPage({
+            botUsername: posterUsername,
+            siteUrl: deps.siteUrl,
+            address,
+            queues,
+            qrSvg,
+            kyiv: deps.kyivMode === true,
+          }),
+        );
     } catch (err) {
       logger.error({ err: String(err) }, 'помилка рендера постера');
       res.status(500).type('text/plain').send('Помилка генерації постера');
@@ -146,6 +158,7 @@ export function startServer(port: number, pool: Pool, deps: ServerDeps): Server 
       botUsername: deps.botUsername,
       supportUrl: deps.supportUrl,
       mapStyleUrl: deps.mapStyleUrl,
+      kyivMode: deps.kyivMode === true,
     }),
   );
 

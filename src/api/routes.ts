@@ -5,7 +5,13 @@
 import { Router, type Request, type Response } from 'express';
 import type { Pool } from 'pg';
 import type { QueueId, TimeRange, DaySchedule } from '../model/types.js';
-import { isQueueId, QUEUE_IDS } from '../model/types.js';
+import { isKyivGroupKey, isQueueId, QUEUE_IDS } from '../model/types.js';
+import {
+  fetchKyivGroup,
+  fetchKyivHouses,
+  fetchKyivStreets,
+  kyivGroupKey,
+} from '../sources/kyiv-yasno.js';
 import type { ScheduleService } from '../bot/schedule-service.js';
 import { loadSettings, mergedQueues } from '../bot/settings.js';
 import { currentStatus } from '../bot/format.js';
@@ -24,6 +30,7 @@ import { parseAddressQuery, buildAddressIndex } from '../core/addresses.js';
 import type { AddressIndex } from '../protocol/index.js';
 import { hhmmKyiv } from '../core/time.js';
 import { BOT_USERNAME_DEFAULT } from '../config.js';
+import { logger } from '../logger.js';
 import { qrDeepLink, qrStartPayload } from '../poster.js';
 
 /** Користувач, вкладений auth-міделвеаром (ТЗ §13). */
@@ -38,6 +45,8 @@ export type ApiDeps = {
   supportUrl?: string;
   /** URL стилю тайлів для «Карти» (ТЗ §11.2, MAP_STYLE_URL). */
   mapStyleUrl?: string;
+  /** Етап 14: київський режим — адреси/черги через API Yasno/ДТЕК. */
+  kyivMode?: boolean;
 };
 
 /** Ліміт збережених адрес (ТЗ §8.3: не більше 10). */
@@ -47,6 +56,9 @@ export const LABEL_MAX = 32;
 
 /** Дані застаріли, якщо оновлення графіка було більше години тому (§14.2). */
 const STALE_AFTER_MS = 60 * 60 * 1000;
+
+/** Етап 14: таймаут запитів до довідника ДТЕК «Київські електромережі». */
+const KYIV_TIMEOUT_MS = 10_000;
 
 export function apiError(code: string, message: string, status = 400) {
   return { status, body: { error: { code, message } } };
@@ -145,6 +157,8 @@ function countByQueueStatus(
 
 export function createApiRouter(deps: ApiDeps): Router {
   const { pool, schedules } = deps;
+  /** Етап 14: київський режим — пошук адрес через API Yasno/ДТЕК. */
+  const kyivMode = deps.kyivMode === true;
   const getIndex = createIndexCache(pool);
   const router = Router();
 
@@ -193,9 +207,10 @@ export function createApiRouter(deps: ApiDeps): Router {
   });
 
   // GET /api/schedule/:queue — одна черга (ТЗ §13).
+  // Етап 14 (kyiv): окрім ЗОЕ-черг приймаємо ключі Yasno ('1.1'…'60.1').
   router.get('/schedule/:queue', async (req: AuthedRequest, res: Response) => {
     const q = String(req.params.queue);
-    if (!isQueueId(q)) {
+    if (!isQueueId(q) && !(kyivMode && isKyivGroupKey(q))) {
       res.status(404).json(apiError('not_found', `Черга ${q} не існує`).body);
       return;
     }
@@ -222,7 +237,10 @@ export function createApiRouter(deps: ApiDeps): Router {
     for (const v of queuesRaw) {
       for (const part of String(v).split(',')) {
         const q = part.trim();
-        if (isQueueId(q) && !queues.includes(q)) queues.push(q);
+        // Етап 14 (kyiv): додатково приймаємо ключі Yasno ('20.1' і т.п.).
+        if ((isQueueId(q) || (kyivMode && isKyivGroupKey(q))) && !queues.includes(q)) {
+          queues.push(q);
+        }
       }
     }
     const address = String(req.query.address ?? '').trim().slice(0, 80) || null;
@@ -245,6 +263,53 @@ export function createApiRouter(deps: ApiDeps): Router {
     const q = String(req.query.q ?? '').trim();
     if (!q) {
       res.status(400).json(apiError('bad_request', 'Параметр q обовʼязковий').body);
+      return;
+    }
+    // Етап 14 (kyiv): довідник ДТЕК — «вулиця [номер]» → група адреси.
+    if (kyivMode) {
+      const opts = { timeoutMs: KYIV_TIMEOUT_MS };
+      // Ділимо на назву вулиці та (можливий) номер будинку: «Хрещатик 22»,
+      // «Хрещатик, 22а». Без номера вулицю уточнювати не будемо — даємо
+      // перші будинки кращого збігу, користувач уточнить сам.
+      const m = /^(.*?)[\s,]+(\d[\w/.-]*)$/.exec(q);
+      const streetPart = (m?.[1] ?? q).trim();
+      const housePart = (m?.[2] ?? '').trim();
+      try {
+        const streets = await fetchKyivStreets(streetPart, opts);
+        const results: {
+          queue: QueueId;
+          exact: boolean;
+          street: string;
+          house: string;
+          city: string;
+        }[] = [];
+        // З номером — до 3 збігів вулиць; без номера — лише кращий збіг.
+        const streetLimit = housePart ? 3 : 1;
+        for (const s of streets.slice(0, streetLimit)) {
+          const houses = (await fetchKyivHouses(s.id, housePart, opts)).slice(0, 10);
+          // Група для кожного будинку — паралельно; індивідуальні помилки
+          // (404/тайм-аут) просто пропускаємо.
+          const refs = await Promise.all(
+            houses.map((h) => fetchKyivGroup(s.id, h.id, opts).catch(() => null)),
+          );
+          for (let i = 0; i < houses.length; i++) {
+            const ref = refs[i];
+            if (!ref) continue;
+            results.push({
+              queue: kyivGroupKey(ref),
+              exact: true,
+              street: s.value,
+              house: houses[i]!.value,
+              city: 'Київ',
+            });
+          }
+        }
+        res.set('Cache-Control', 'no-store');
+        res.json({ results: results.slice(0, 10) });
+      } catch (err) {
+        logger.warn({ err: String(err), q }, 'kyiv address search API error');
+        res.status(502).json(apiError('upstream', 'Довідник ДТЕК тимчасово недоступний').body);
+      }
       return;
     }
     const parsed = parseAddressQuery(q);
@@ -284,6 +349,45 @@ export function createApiRouter(deps: ApiDeps): Router {
     const existing = await listUserAddresses(pool, userId);
     if (existing.length >= ADDRESS_LIMIT) {
       res.status(400).json(apiError('limit_10', `Максимум ${ADDRESS_LIMIT} адрес`).body);
+      return;
+    }
+    // Етап 14 (kyiv): черга — ключ Yasno з результатів пошуку; якщо її немає
+    // (застарілий клієнт), резолвимо групу через довідник ДТЕК.
+    if (kyivMode) {
+      const opts = { timeoutMs: KYIV_TIMEOUT_MS };
+      let queue: QueueId | null =
+        typeof body.queue === 'string' && isKyivGroupKey(body.queue) ? body.queue : null;
+      if (!queue) {
+        try {
+          const streets = await fetchKyivStreets(street, opts);
+          const best = streets[0];
+          if (best) {
+            const houses = await fetchKyivHouses(best.id, house, opts);
+            const ref = houses[0] ? await fetchKyivGroup(best.id, houses[0].id, opts) : null;
+            if (ref) queue = kyivGroupKey(ref);
+          }
+        } catch (err) {
+          logger.warn({ err: String(err), street, house }, 'kyiv address resolve API error');
+        }
+      }
+      if (!queue) {
+        res.status(404).json(apiError('not_found', 'Адресу не знайдено').body);
+        return;
+      }
+      const n = await nextAddressNumber(pool, userId);
+      const label = labelRaw || `📍 Адреса ${n}`;
+      const id = await saveUserAddress(pool, {
+        userId,
+        label,
+        city: 'Київ',
+        street,
+        house,
+        queue,
+        exact: true,
+      });
+      const saved = (await listUserAddresses(pool, userId)).find((a) => a.id === id);
+      res.set('Cache-Control', 'no-store');
+      res.status(201).json({ address: saved ? addressPayload(saved) : { id } });
       return;
     }
     const parsed = parseAddressQuery(`${street} ${house}`);
@@ -461,7 +565,8 @@ export function createApiRouter(deps: ApiDeps): Router {
     const userId = req.user!.id;
     const body = (req.body ?? {}) as { queue?: unknown; enabled?: unknown };
     const q = body.queue;
-    if (typeof q !== 'string' || !isQueueId(q)) {
+    // Етап 14 (kyiv): підписка на ключі Yasno ('1.1'…'60.1') теж валідна.
+    if (typeof q !== 'string' || (!isQueueId(q) && !(kyivMode && isKyivGroupKey(q)))) {
       res.status(400).json(apiError('bad_request', 'Невалідна черга').body);
       return;
     }

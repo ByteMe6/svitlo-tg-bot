@@ -8,7 +8,7 @@
 // мало (12 черг + 'poster' + їх комбінації), а SVG дороге генерувати.
 
 import QRCode from 'qrcode';
-import { isQueueId, type QueueId } from './model/types.js';
+import { isKyivGroupKey, isQueueId, type QueueId } from './model/types.js';
 
 // Тексти й HTML-шаблон постера vinesteno в окремий модуль (Етап 14 —
 // брендування під Київ: Yasno/ДТЕК); тут лишається чиста логика параметрів і QR.
@@ -29,8 +29,11 @@ export type PosterParams = {
  * ТЗ §11.3: `?a=<адреса>&q=5.2&q=6.1` — `q` повторюваний. Приймає
  * URLSearchParams (express передає те саме в req.query; тут — суто
  * query-рядок, щоб функція була чистою і тестованою).
+ *
+ * Етап 14 (kyiv): `kyiv=true` — додатково приймаємо ключі Yasno
+ * ('1.1'…'60.1'); у ЗОЕ-режимі вони лишаються невалідними.
  */
-export function normalizePosterParams(sp: URLSearchParams): PosterParams {
+export function normalizePosterParams(sp: URLSearchParams, kyiv = false): PosterParams {
   const rawA = (sp.get('a') ?? '').trim();
   const address = rawA ? rawA.slice(0, ADDRESS_MAX) : null;
 
@@ -41,7 +44,8 @@ export function normalizePosterParams(sp: URLSearchParams): PosterParams {
     // і від сміття на кшталт ?q=5.2,6.1 — розбиваємо по комі.
     for (const part of value.split(',')) {
       const q = part.trim();
-      if (!isQueueId(q) || seen.has(q)) continue;
+      const valid = isQueueId(q) || (kyiv && isKyivGroupKey(q));
+      if (!valid || seen.has(q)) continue;
       seen.add(q);
       queues.push(q);
     }

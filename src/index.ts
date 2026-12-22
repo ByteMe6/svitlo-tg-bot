@@ -4,7 +4,7 @@ import { createPool, migrate } from './storage/db.js';
 import { startServer } from './server.js';
 import { createBot } from './bot/bot.js';
 import { createScheduleService } from './bot/schedule-service.js';
-import { buildSources } from './sources/index.js';
+import { SOURCE_BUILDERS, buildSources } from './sources/index.js';
 import {
   createLogNotifier,
   refreshAddressIndex,
@@ -16,39 +16,47 @@ import { Watcher } from './notify/engine.js';
 async function main(): Promise<void> {
   const config = loadConfig();
   process.env.TZ = config.TZ; // усереднє: Date тепер у Europe/Kyiv
+  /** Етап 14: київський режим — лише джерело kyiv_yasno, без ЗОЕ-інфраструктури. */
+  const kyivMode = config.ADDRESS_MODE === 'kyiv';
 
   const pool = createPool(config.DATABASE_URL);
   await migrate(pool);
   logger.info('БД підключено, міграції застосовано');
 
   // Етап 3 (ТЗ §3.5): індекс адрес — одразу на старті (не блокує бота),
-  // далі за cron (06:00, 18:00).
-  const refreshDeps = {
-    pool,
-    timeoutMs: config.HTTP_TIMEOUT * 1000,
-    notifier: createLogNotifier(),
-  };
-  refreshAddressIndex(refreshDeps)
-    .then((s) =>
-      logger.info(
-        { indexRows: s.indexRows, inserted: s.inserted },
-        'початковий індекс адрес готовий',
-      ),
-    )
-    .catch((err) => logger.error({ err: String(err) }, 'початкове оновлення адрес не вдалося'));
-  const stopRefresh = startAddressesRefresh({
-    ...refreshDeps,
-    tz: config.TZ,
-    times: config.ADDRESS_SHEETS_TIMES,
-  });
+  // далі за cron (06:00, 18:00). Етап 14 (kyiv): індекс ЗОЕ не оновлюємо.
+  let stopRefresh: (() => void) | null = null;
+  if (!kyivMode) {
+    const refreshDeps = {
+      pool,
+      timeoutMs: config.HTTP_TIMEOUT * 1000,
+      notifier: createLogNotifier(),
+    };
+    refreshAddressIndex(refreshDeps)
+      .then((s) =>
+        logger.info(
+          { indexRows: s.indexRows, inserted: s.inserted },
+          'початковий індекс адрес готовий',
+        ),
+      )
+      .catch((err) => logger.error({ err: String(err) }, 'початкове оновлення адрес не вдалося'));
+    stopRefresh = startAddressesRefresh({
+      ...refreshDeps,
+      tz: config.TZ,
+      times: config.ADDRESS_SHEETS_TIMES,
+    });
+  }
 
-  const sources = buildSources(config.SOURCES);
+  // Етап 14 (kyiv): конвеєр графіків — лише Yasno/ДТЕК (ігноруємо SOURCES).
+  const sources = kyivMode
+    ? SOURCE_BUILDERS.filter((s) => s.name === 'kyiv_yasno')
+    : buildSources(config.SOURCES);
   const schedules = createScheduleService({
     pool,
     sources,
     timeoutMs: config.HTTP_TIMEOUT * 1000,
   });
-  const repairsCache = new RepairsCache(config.HTTP_TIMEOUT * 1000);
+  const repairsCache = kyivMode ? undefined : new RepairsCache(config.HTTP_TIMEOUT * 1000);
 
   // HTTP: /healthz + /api/* + статика webapp (ТЗ §13, етап 8).
   const server = startServer(config.PORT, pool, {
@@ -60,6 +68,8 @@ async function main(): Promise<void> {
     mapStyleUrl: config.MAP_STYLE_URL,
     // Футер постера «Графік усіх черг: …» (ТЗ §11.3).
     siteUrl: config.WEBAPP_BASE_URL,
+    // Етап 14: Yasno-режим — API приймає ключі груп, постер без ЗОЕ-чекбоксів.
+    kyivMode,
   });
 
   const bot = createBot(config, { pool, schedules, repairs: repairsCache });
@@ -68,6 +78,7 @@ async function main(): Promise<void> {
     bot,
     sources,
     repairs: repairsCache,
+    kyivMode,
     httpTimeoutMs: config.HTTP_TIMEOUT * 1000,
     baseIntervalMs: config.POLL_SECONDS * 1000,
     hotIntervalMs: config.POLL_HOT_SECONDS * 1000,
@@ -107,7 +118,7 @@ async function main(): Promise<void> {
 
   const shutdown = async (signal: string): Promise<void> => {
     logger.info({ signal }, 'зупинка…');
-    stopRefresh();
+    stopRefresh?.();
     await watcher.stop();
     await bot.stop();
     server.close();

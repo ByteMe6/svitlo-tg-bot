@@ -53,7 +53,10 @@ export type WatcherDeps = {
   pool: Pool;
   bot: Bot;
   sources: Source[];
-  repairs: RepairsCache;
+  /** Етап 14: у kyiv-режимі ЗОЕ-ремонтів немає — сервіс не передається. */
+  repairs?: RepairsCache;
+  /** Етап 14: київський режим — черги-ключі Yasno замість 12 ЗОЕ. */
+  kyivMode?: boolean;
   httpTimeoutMs: number;
   baseIntervalMs: number;
   hotIntervalMs: number;
@@ -221,10 +224,13 @@ export class Watcher {
       );
 
       // --- Ремонтні попередження (§10.8), не частіше ніж раз на 10 хв ---
-      const lastRepairs = await getAppState<number>(this.deps.pool, 'repairs_checked_at');
-      if (!lastRepairs || Date.now() - lastRepairs > 10 * 60 * 1000) {
-        await setAppState(this.deps.pool, 'repairs_checked_at', Date.now());
-        await this.handleRepairs(result.schedules, now, today);
+      // Етап 14 (kyiv): ЗОЕ-ремонтів немає — пропускаємо без сервісу.
+      if (this.deps.repairs) {
+        const lastRepairs = await getAppState<number>(this.deps.pool, 'repairs_checked_at');
+        if (!lastRepairs || Date.now() - lastRepairs > 10 * 60 * 1000) {
+          await setAppState(this.deps.pool, 'repairs_checked_at', Date.now());
+          await this.handleRepairs(result.schedules, now, today);
+        }
       }
 
       // --- Сусідські питання (§10.9), не частіше ніж раз на 5 хв ---
@@ -468,7 +474,7 @@ export class Watcher {
       const addresses = await listUserAddresses(this.deps.pool, target.id);
       if (addresses.length === 0) continue;
       for (const a of addresses) {
-        const reason = await this.deps.repairs.current(a.city, a.street, a.house).catch(() => null);
+        const reason = await this.deps.repairs!.current(a.city, a.street, a.house).catch(() => null);
         if (!reason || !reason.type) continue;
         const isPlanned = reason.type === 'planned';
         // планові: напередодні ввечері після 18:00
@@ -530,7 +536,11 @@ export class Watcher {
     // хоча за графіком світло має бути. Перевірку ЗОЕ спрощено — не виконується
     // (аварійність оцінюється сигналами з інших черг; див. HANDOFF).
     const triggered: { queue: QueueId; count: number }[] = [];
-    for (const queue of QUEUE_IDS) {
+    // Етап 14 (kyiv): замість 12 ЗОЕ-черг перебираємо ключі Yasno з графіка.
+    const queueKeys: QueueId[] = this.deps.kyivMode
+      ? ((Object.keys(todayDay?.ranges ?? {}) as QueueId[]))
+      : [...QUEUE_IDS];
+    for (const queue of queueKeys) {
       const users = await recentNoPowerUsers(this.deps.pool, queue, 30);
       if (users.length < 5) continue;
       const status = currentStatus(nowMin, todayDay?.ranges[queue] ?? []);
