@@ -947,6 +947,27 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     await shareScreen(ctx);
   });
 
+  // /map — відкрити екран «Карта» мінізастосунка (як кнопка 🗺 Карта в меню).
+  async function screenMap(ctx: Context): Promise<void> {
+    const t = getT(await langOf(ctx));
+    // Рішення №4.7: у Києві мапа «за адресами».
+    // §11.2: WebApp-кнопка на екран «Карта» мінізастосунка. Якщо
+    // WEBAPP_BASE_URL не налаштовано — чесна заглушка.
+    const base = config.WEBAPP_BASE_URL.replace(/\/$/, '');
+    if (!base) {
+      await reply(ctx, t.NOT_READY);
+      return;
+    }
+    await reply(ctx, t.MAP_OPEN, {
+      reply_markup: new InlineKeyboard().webApp(t.MAP_OPEN_BTN, `${base}/webapp/?screen=map`),
+    });
+  }
+
+  bot.command('map', async (ctx) => {
+    if (!isPrivate(ctx) || !ctx.from) return;
+    await screenMap(ctx);
+  });
+
   // --- /queues (§9.17): черги чату --------------------------------------------------------
 
   bot.command('queues', async (ctx) => {
@@ -1319,17 +1340,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
           await screenSettings(ctx);
           return;
         case 'map': {
-          // Рішення №4.7: у Києві тепер нова мапа «за адресами».
-          // §11.2: WebApp-кнопка на екран «Карта» мінізастосунка. Якщо
-          // WEBAPP_BASE_URL не налаштовано — чесна заглушка.
-          const base = config.WEBAPP_BASE_URL.replace(/\/$/, '');
-          if (!base) {
-            await reply(ctx, t.NOT_READY);
-            return;
-          }
-          await reply(ctx, t.MAP_OPEN, {
-            reply_markup: new InlineKeyboard().webApp(t.MAP_OPEN_BTN, `${base}/webapp/?screen=map`),
-          });
+          await screenMap(ctx);
           return;
         }
         case 'stub':

@@ -115,6 +115,7 @@ async function main(): Promise<void> {
     { command: 'status', description: 'Закріплений статус' },
     { command: 'deviations', description: 'Журнал відхилень' },
     { command: 'share', description: 'Поділитися з сусідами' },
+    { command: 'map', description: 'Відкрити карту' },
   ]);
   const menuButton = config.WEBAPP_BASE_URL
     ? {
