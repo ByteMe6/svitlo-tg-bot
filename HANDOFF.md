@@ -726,3 +726,25 @@ user-коді прибрані, рядки сконцентовано в кат�
 
 Повний промпт для наступної інстанції (з токеном) надається в чаті
 передачі — копіювати туди, не в репозиторій.
+
+## Задача №3.1: перехід на нового бота @CheckEnergyKyivBot (22.12.2026)
+
+Виконано першу задачу рішення замовника №3 (перелік вище).
+
+- **Токен перевірено до змін:** `getMe` → `username: CheckEnergyKyivBot`,
+  `supports_inline_queries: true` (знадобиться для задачі 3 — inline).
+- **Код:** `BOT_USERNAME_DEFAULT` у `src/config.ts` → `CheckEnergyKyivBot`
+  (коментар оновлено); дзеркало `BOT_USERNAME_FALLBACK` у
+  `src/webapp/src/api.ts` → те саме; `.env.example`:
+  `BOT_USERNAME=CheckEnergyKyivBot`.
+- **Прод `.env` (поза git):** `BOT_TOKEN` замінено на новий, додано
+  `BOT_USERNAME=CheckEnergyKyivBot`.
+- **Деплой:** `docker compose build bot && docker compose up -d bot`;
+  логи — старт без помилок авторизації, `/healthz` ok.
+- Старе бот-ім'я `CheckEnergyZPBot` більше не працює — існуючі
+  користувачі мають перезайти через /start (очікувано, нічого
+  мігрувати; `users` лишаються, старі deep-link-посилання на старе
+  ім'я мертво).
+- Верифікація: tsc --noEmit, vitest 225/225, npm run build, webapp
+  (tsc + vite build) — чисті.
+- Далі за планом: задача 2 — канал https://t.me/checkEnergy_Kyiv.

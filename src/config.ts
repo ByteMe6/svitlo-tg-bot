@@ -15,11 +15,12 @@ const boolFromString = z.preprocess(
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
 /**
- * Фолбек імені бота (рішення №1: лишаємо поточний username, доки не
- * створимо нового — змінюється через BOT_USERNAME у .env). Єдине джерело
- * для серверних fallback'ів; у webapp — свій константа (окремий бандл).
+ * Фолбек імені бота. З 22.12.2026 (рішення замовника №3) продукт працює
+ * під новим ботом @CheckEnergyKyivBot; фактичне ім'я береться з
+ * BOT_USERNAME у .env. Єдине джерело для серверних fallback'ів; у webapp —
+ * свій константа (окремий бандл).
  */
-export const BOT_USERNAME_DEFAULT = 'CheckEnergyZPBot';
+export const BOT_USERNAME_DEFAULT = 'CheckEnergyKyivBot';
 
 const schema = z.object({
   BOT_TOKEN: z.string().min(10, 'BOT_TOKEN обовʼязковий (ТЗ §1.2)'),

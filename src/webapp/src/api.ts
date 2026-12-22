@@ -8,7 +8,7 @@ import { webApp } from './tg';
  * Фолбек імені бота, якщо API не надає botUsername (дзеркало
  * BOT_USERNAME_DEFAULT у src/config.ts — webapp зібрано окремим бандлом).
  */
-export const BOT_USERNAME_FALLBACK = 'CheckEnergyZPBot';
+export const BOT_USERNAME_FALLBACK = 'CheckEnergyKyivBot';
 
 export type QueueId = string; // '1.1'…'6.2' (валідує сервер)
 export type TimeRange = { start: string; end: string };
