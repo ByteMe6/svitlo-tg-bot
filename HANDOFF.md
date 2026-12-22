@@ -604,3 +604,87 @@ user-коді прибрані, рядки сконцентовано в кат�
   канал у CHANNEL_URL, ім'я бота в BotFather.
 - Тестів 216 (214 + 2 parity); tsc --noEmit, vitest, npm run build і
   webapp (tsc + vite build) — чисті.
+
+## Етап 14 крок 2: інтеграція Києва в бота (22.12.2026)
+
+Адресна модель (рішення замовника №2): користувач працює лише з адресою
+(вулиця + будинок), група Yasno визначається автоматично; вибір черги
+користувачу більше не пропонується. КОМІТИ: `d37ba4c` (2.1), `bc2a0f4`
+(2.2), `64af598` (2.3) — усі запушено в `master`.
+
+### 2.1 — типи та джерело (`d37ba4c`)
+- `src/model/types.ts`: `QueueId = string` (колись юніон 12 ЗОЕ-ключів);
+  `QUEUE_IDS` лишено для ЗОЕ-ітерацій; `isQueueId()` — membership у
+  QUEUE_IDS; нове `isKyivGroupKey()` = `/^\d{1,3}\.\d{1,2}$/` ('1.1'…'60.1').
+  Конфлікт ключів '1.1'…'6.1' неможливий: режими взаємовиключні.
+- `src/sources/kyiv-yasno.ts` → адаптер `kyivYasnoSource` в
+  `SOURCE_BUILDERS`: один виклик planned-outages → `DaySchedule[]`;
+  день входить, лише якщо status==='applies'; обидва дні waiting → `[]`;
+  `ranges[key] = outages`. 4 тести адаптера.
+- `ADDRESS_MODE` (`z.enum(['kyiv','zoe']).default('kyiv')`) у `config.ts`
+  + `.env.example`. `format.ts`: фільтр undefined-рядків.
+
+### 2.2 — FSM пошуку адреси (`bc2a0f4`)
+- `handlers.ts`: вільний текст у приватному чаті → `fetchKyivStreets`:
+  0 → `KYIV_NOT_FOUND`; 1 → питати будинок; багато → кнопки `kyivs:<i>`
+  (ліміт 10). Стан `kyivHouse`: текст з цифрами → `fetchKyivHouses`
+  (0 → `KYIV_HOUSE_NOT_FOUND`, стан зберігається; без цифр → новий пошук
+  вулиці); кнопки `kyivh:<i>`; далі `fetchKyivGroup` (null → не знайдено)
+  → `saveUserAddress` (queue=ключ Yasno, city='Київ', exact=true) +
+  розклад дня. Помилки API → `KYIV_API_ERROR`.
+- Стан-варіанти в users.state_json: `{mode:'kyivStreetPick'; streets}`,
+  `{mode:'kyivHouse'; streetId; street}`, `{mode:'kyivHousePick';
+  streetId; street; houses}` — у callback лише числові індекси.
+- У kyiv-режимі вимкнено: сітка черг ('q:' → підказка `KYIV_QUEUES_HINT`,
+  empty-queue гілки → підказка без сітки), «🗺 Карта» (меню → `NOT_READY`,
+  прибрано з `mainMenu(lang, { kyiv: true })`), deep-link-черги
+  фільтруються до ключів `N.1`; address deep-link → `kyivStreetSearch`;
+  прогрев ЗОЕ-індексу лише при `!kyivMode`.
+- Тексти `KYIV_*` в обох каталогах (parity). Термінологію «черга» kept
+  для консистентності з рештою бота.
+
+### 2.3 — watcher/API/постер (`64af598`)
+- `engine.ts`: `WatcherDeps.repairs` тепер опціональний + `kyivMode`;
+  repairs-блок під `if (this.deps.repairs)`; сусідські сповіщення
+  ітерують `Object.keys(todayDay?.ranges)` (kyiv) або `[...QUEUE_IDS]`.
+- `index.ts`: kyivMode → джерела лише `kyiv_yasno` (SOURCES ігнорується),
+  без оновлення ЗОЕ-індексу (`stopRefresh` nullable), `repairsCache =
+  undefined`; `kyivMode` передається в Watcher і startServer.
+- `routes.ts` (+`kyivMode` в ApiDeps/ServerDeps/index.ts):
+  - `/api/schedule/:queue`, `/api/poster`, `/api/subscription` —
+    додатково приймають `isKyivGroupKey`;
+  - `/api/address/search` (kyiv): query ділиться на вулицю/будинок
+    (`/^(.*?)[\s,]+(\d[\w/.-]*)$/`), до 3 вулиць (з номером) або 1
+    (без), будинки slice(10), групи через `Promise.all` + catch→null,
+    результат ≤10 у форматі `SearchMatch` `{queue, exact:true, street,
+    house, city:'Київ'}`; помилки апстриму → 502 `upstream`;
+  - `POST /api/address` (kyiv): приймає `body.queue` якщо
+    `isKyivGroupKey`, інакше резолв через довідник; не знайдено → 404.
+  - `/api/map/*` не чіпано (порожній ЗОЕ-індекс → graceful empty).
+- `poster.ts`/`poster-texts.ts`: `normalizePosterParams(sp, kyiv)` та
+  `renderPosterPage({kyiv})` — у kyiv-режимі сторінка БЕЗ сітки
+  чекбоксів ЗОЕ-черг (форма: лише адреса + друк), hint «Чергу бот
+  визначить сам за адресою». QR deep-link приймає ключі Yasno.
+- Новий `test/api-kyiv.test.ts` (5 тестів: ключі в двох режимах,
+  сміттєві ключі → 404, normalizePosterParams). УВАГА: два сервери в
+  beforeAll — обидва `once('listening')` підписувати ДО await (інакше
+  hook timeout, події встигають відпрацювати в одному тіку).
+
+### Деплой і smoke (22.12.2026)
+- Прод перезапущено: `docker compose build bot && docker compose up -d bot`.
+  Прод `.env` без `ADDRESS_MODE` → дефолт `kyiv` — прод ОФІЦІЙНО в
+  київському режимі. Логи: `графік отримано` від `kyiv_yasno` щополлінгу;
+  `/healthz` ok; `/poster/?a=…&q=20.1` — 0 чекбоксів, kyiv-hint присутній.
+- Тестів 225/225; tsc --noEmit, vitest, npm run build — чисті.
+- Тимчасові помилки після рестарту (не нові): «database system is
+  starting up» (перший запуск раніше за db) і «chat not found» у
+  розсилках старим підписникам — існуюча поведінка.
+
+### Відомі обмеження (на пізніші кроки)
+- Inline-режим і команда `/queues` лишились ЗОЕ-валідації (індекс у
+  kyiv-режимі порожній → inline нічого не знаходить; /queues відкида
+  київські ключі).
+- Webapp-карта/пошук адрес у ТМА-мінізастосунку частково готові через
+  нові API-гілки, але мапа показує порожній ЗОЕ-індекс — редизайн під
+  Київ окремим етапом.
+- Центр/дані мапи, канал `CHANNEL_URL`, ім'я бота в BotFather — пізніше.
