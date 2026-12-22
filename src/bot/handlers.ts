@@ -13,6 +13,13 @@ import {
 import type { Pool } from 'pg';
 import type { Config } from '../config.js';
 import type { QueueId, DaySchedule } from '../model/types.js';
+import {
+  fetchKyivGroup,
+  fetchKyivHouses,
+  fetchKyivStreets,
+  kyivGroupKey,
+  type KyivAddressItem,
+} from '../sources/kyiv-yasno.js';
 import { dateKyiv, hhmmKyiv, addDays } from '../core/time.js';
 import type { AddressMatch } from '../protocol/index.js';
 import type { AddressReason, RepairKind } from '../sources/zoe-repairs.js';
@@ -119,9 +126,18 @@ type BotState =
   | { mode: 'feedback' }
   /** §5.1: deep-link payload, що чекає на вибір мови (§9.0). */
   | { mode: 'lang'; payload: string }
+  /** Етап 14 (kyiv): вибір вулиці з кількох збігів ДТЕК. */
+  | { mode: 'kyivStreetPick'; streets: KyivAddressItem[] }
+  /** Етап 14 (kyiv): очікуємо номер будинку на обраній вулиці. */
+  | { mode: 'kyivHouse'; streetId: number; street: string }
+  /** Етап 14 (kyiv): вибір будинку з кількох збігів ДТЕК. */
+  | { mode: 'kyivHousePick'; streetId: number; street: string; houses: KyivAddressItem[] }
   | null;
 
 const INDEX_TTL_MS = 5 * 60_000;
+
+/** Таймаут запитів до API ДТЕК «Київські електромережі» (Етап 14). */
+const KYIV_TIMEOUT_MS = 10_000;
 
 /** Усі 12 черг ГПВ (§2.1) — для перевірки payload/аргументів. */
 const ALL_QUEUES: QueueId[] = [
@@ -136,6 +152,8 @@ type InlineArticle = ReturnType<ReturnType<typeof InlineQueryResultBuilder.artic
 
 export function registerHandlers(bot: Bot, deps: BotDeps): void {
   const { pool, config, schedules, repairs } = deps;
+  /** Етап 14: київський режим — адреси через API Yasno/ДТЕК, без сітки черг. */
+  const kyivMode = config.ADDRESS_MODE === 'kyiv';
 
   // Кеш індексу адрес (17к рядків — тримаємо 5 хв).
   let indexCache: { index: ReturnType<typeof buildAddressIndex>; at: number } | null = null;
@@ -218,6 +236,164 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     return loadSettings(user?.settings).lang ?? 'uk';
   }
 
+  // --- Етап 14: київський пошук адреси (Yasno / ДТЕК «Київські електромережі») -----
+
+  /** Кнопки вибору вулиці: `kyivs:<i>` — індекс у списку (не id!). */
+  function kyivStreetsKb(streets: KyivAddressItem[]): InlineKeyboard {
+    const kb = new InlineKeyboard();
+    streets.forEach((s, i) => kb.text(s.value, `kyivs:${i}`).row());
+    return kb;
+  }
+
+  /** Кнопки вибору будинку: `kyivh:<i>`. */
+  function kyivHousesKb(houses: KyivAddressItem[]): InlineKeyboard {
+    const kb = new InlineKeyboard();
+    houses.forEach((h, i) => kb.text(h.value, `kyivh:${i}`).row());
+    return kb;
+  }
+
+  /** Вулицю обрано — запитуємо номер будинку (FSM → kyivHouse). */
+  async function kyivAskHouse(ctx: Context, streetId: number, street: string): Promise<void> {
+    await setState(pool, ctx.from!.id, { mode: 'kyivHouse', streetId, street });
+    await reply(ctx, getT(await langOf(ctx)).KYIV_ASK_HOUSE);
+  }
+
+  /** Фінал: група адреси з API ДТЕК → збереження адреси + графік на сьогодні. */
+  async function kyivFinish(
+    ctx: Context,
+    streetId: number,
+    street: string,
+    h: KyivAddressItem,
+  ): Promise<void> {
+    const t = getT(await langOf(ctx));
+    let ref;
+    try {
+      ref = await fetchKyivGroup(streetId, h.id, { timeoutMs: KYIV_TIMEOUT_MS });
+    } catch (err) {
+      logger.warn({ err: String(err), streetId, houseId: h.id }, 'kyiv group API error');
+      await setState(pool, ctx.from!.id, null);
+      await reply(ctx, t.KYIV_API_ERROR);
+      return;
+    }
+    if (!ref) {
+      // 404 від ДТЕК — адреси немає в довіднику; чесно кажемо і виходимо.
+      await setState(pool, ctx.from!.id, null);
+      await reply(ctx, t.KYIV_NOT_FOUND);
+      return;
+    }
+    await kyivSaveAddress(ctx, street, h.value, kyivGroupKey(ref));
+  }
+
+  /** Зберегти київську адресу з автоматичною чергою + графік на сьогодні. */
+  async function kyivSaveAddress(
+    ctx: Context,
+    street: string,
+    house: string,
+    groupKey: string,
+  ): Promise<void> {
+    const userId = ctx.from!.id;
+    const lang = await langOf(ctx);
+    const t = getT(lang);
+    const existing = await listUserAddresses(pool, userId);
+    if (existing.length >= 10) {
+      await reply(ctx, t.LIMIT_10);
+      return;
+    }
+    const n = await nextAddressNumber(pool, userId);
+    const label = t.ADDRESS_N(n);
+    await saveUserAddress(pool, {
+      userId,
+      label,
+      city: 'Київ',
+      street,
+      house,
+      queue: groupKey,
+      exact: true,
+    });
+    await setState(pool, userId, null);
+    // Підтвердження + графік на сьогодні для знайденої черги (§9.3).
+    const user = await getUser(pool, userId);
+    const settings = loadSettings(user?.settings);
+    const day = await schedules.today();
+    const updated = schedules.updatedLabel(day);
+    const lines = [t.KYIV_SAVED(label, street, house, groupKey)];
+    if (day) {
+      const body = dayBody(day, { queues: [groupKey], addresses: [] }, {
+        view: settings.scheduleView,
+        quietDays: settings.quietDays,
+        header: t.todayHeader(formatDateHuman(day.date, lang), updated),
+        lang,
+      });
+      if (body !== t.SCHEDULE_MISSING) lines.push(body);
+    }
+    await reply(ctx, lines.join('\n\n'));
+  }
+
+  /** Пошук вулиць у довіднику ДТЕК за вільним текстом (§8, київський режим). */
+  async function kyivStreetSearch(ctx: Context, query: string): Promise<void> {
+    const t = getT(await langOf(ctx));
+    let streets: KyivAddressItem[];
+    try {
+      streets = await fetchKyivStreets(query, { timeoutMs: KYIV_TIMEOUT_MS });
+    } catch (err) {
+      logger.warn({ err: String(err), query }, 'kyiv streets API error');
+      await reply(ctx, t.KYIV_API_ERROR);
+      return;
+    }
+    if (streets.length === 0) {
+      await setState(pool, ctx.from!.id, null);
+      await reply(ctx, t.KYIV_NOT_FOUND);
+      return;
+    }
+    if (streets.length === 1) {
+      const s = streets[0]!;
+      await kyivAskHouse(ctx, s.id, s.value);
+      return;
+    }
+    const shown = streets.slice(0, 10);
+    await setState(pool, ctx.from!.id, { mode: 'kyivStreetPick', streets: shown });
+    const lines = [t.PICK_STREETS];
+    if (streets.length > shown.length) lines.push(t.LIMIT_10);
+    await reply(ctx, lines.join('\n\n'), { reply_markup: kyivStreetsKb(shown) });
+  }
+
+  /** Номер будинку на обраній вулиці (FSM kyivHouse → збереження). */
+  async function kyivHouseQuery(
+    ctx: Context,
+    streetId: number,
+    street: string,
+    query: string,
+  ): Promise<void> {
+    const t = getT(await langOf(ctx));
+    let houses: KyivAddressItem[];
+    try {
+      houses = await fetchKyivHouses(streetId, query, { timeoutMs: KYIV_TIMEOUT_MS });
+    } catch (err) {
+      logger.warn({ err: String(err), streetId, query }, 'kyiv houses API error');
+      await reply(ctx, t.KYIV_API_ERROR);
+      return;
+    }
+    if (houses.length === 0) {
+      // Стан лишаємо — користувач може виправити номер або назву вулиці.
+      await reply(ctx, t.KYIV_HOUSE_NOT_FOUND);
+      return;
+    }
+    if (houses.length === 1) {
+      await kyivFinish(ctx, streetId, street, houses[0]!);
+      return;
+    }
+    const shown = houses.slice(0, 10);
+    await setState(pool, ctx.from!.id, {
+      mode: 'kyivHousePick',
+      streetId,
+      street,
+      houses: shown,
+    });
+    const lines = [t.KYIV_PICK_HOUSE];
+    if (houses.length > shown.length) lines.push(t.LIMIT_10);
+    await reply(ctx, lines.join('\n\n'), { reply_markup: kyivHousesKb(shown) });
+  }
+
   // --- блоки графіка -------------------------------------------------------------
 
   type QueueCtx = {
@@ -295,9 +471,12 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       await reply(ctx, t.START_1, { parse_mode: 'Markdown' });
     }
     // Головне reply-меню (§4.3) — на повідомленні «Меню внизу екрана 👇».
-    await reply(ctx, t.START_2, { reply_markup: mainMenu(lang) });
+    await reply(ctx, t.START_2, { reply_markup: mainMenu(lang, { kyiv: kyivMode }) });
 
     if (queues.length === 0 && addresses.length === 0) {
+      // Етап 14 (kyiv): черга прив'язана до адреси — START_1 уже просить
+      // написати адресу; сітка черг не показується.
+      if (kyivMode) return;
       // Перший запуск: inline-сітка черг §6.3 (§9.1).
       await reply(ctx, t.QUEUE_PICK, { reply_markup: queueGridKb(settings.queues) });
       return;
@@ -346,8 +525,13 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     return p.slice(0, 200);
   }
 
-  /** §5.1: черги з payload (`5.2`, `5.2-6.1`); [] — не черги. */
+  /** §5.1: черги з payload (`5.2`, `5.2-6.1`); [] — не черги.
+   *  Етап 14 (kyiv): приймаємо лише ключі Yasno з підгрупою .1 ('1.1'…'60.1'). */
   function queuesFromPayload(payload: string): QueueId[] {
+    if (kyivMode) {
+      const found = [...new Set(payload.match(/\d{1,3}\.\d{1,2}/g) ?? [])];
+      return found.filter((q) => /^\d{1,3}\.1$/.test(q)) as QueueId[];
+    }
     const found = [...new Set(payload.match(/\d\.\d/g) ?? [])];
     if (found.length === 0) return [];
     const valid = found.filter((q) => (ALL_QUEUES as string[]).includes(q));
@@ -406,8 +590,10 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     }
     if (payload === 'poster' || payload === 'channel') {
       // §5.1: вітання + сітка черг (§6.3); канал — ще й пропозиція адреси.
+      // Етап 14 (kyiv): без сітки — чекаємо адресу текстом.
       await reply(ctx, t.START_1, { parse_mode: 'Markdown' });
-      await reply(ctx, t.START_2, { reply_markup: mainMenu(lang) });
+      await reply(ctx, t.START_2, { reply_markup: mainMenu(lang, { kyiv: kyivMode }) });
+      if (kyivMode) return;
       const { settings } = await userQueues(ctx);
       let text = t.QUEUE_PICK;
       if (payload === 'channel') text += `\n\n${t.ADDRESSES_ADD_HINT}`;
@@ -431,6 +617,13 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       return;
     }
     // Адреса з inline-картки будинку (§5.1, §9.7.1).
+    // Етап 14 (kyiv): шукаємо вулицю в довіднику ДТЕК (номер будинку
+    // з payload відкидаємо — його спитаємо окремо).
+    if (kyivMode) {
+      const streetPart = payload.replace(/\s*\d[\w/.-]*\s*$/, '').trim() || payload;
+      await kyivStreetSearch(ctx, streetPart);
+      return;
+    }
     const parsed = parseAddressQuery(payload);
     if (!parsed) {
       await sendStartMessages(ctx, false);
@@ -499,13 +692,14 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       await safeEdit(ctx, t.START_1, { parse_mode: 'Markdown' });
       await ctx.api.sendMessage(ctx.chat!.id, t.START_2, {
         ...SILENT,
-        reply_markup: mainMenu(lang),
+        reply_markup: mainMenu(lang, { kyiv: kyivMode }),
       });
       const user = await getUser(pool, ctx.from.id);
       const settings = loadSettings(user?.settings);
       const addresses = await listUserAddresses(pool, ctx.from.id);
       const queues = mergedQueues(settings.queues, addresses.map((a) => a.queue));
-      if (queues.length === 0 && addresses.length === 0) {
+      // Етап 14 (kyiv): без сітки черг — START_1 уже просить адресу.
+      if (queues.length === 0 && addresses.length === 0 && !kyivMode) {
         await ctx.api.sendMessage(
           ctx.chat!.id,
           t.QUEUE_PICK,
@@ -538,7 +732,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
   bot.command('menu', async (ctx) => {
     if (!isPrivate(ctx)) return;
     const lang = await langOf(ctx);
-    await reply(ctx, getT(lang).MENU_HINT, { reply_markup: mainMenu(lang) });
+    await reply(ctx, getT(lang).MENU_HINT, { reply_markup: mainMenu(lang, { kyiv: kyivMode }) });
   });
 
   // --- /status (§9.15): закріплений живий статус -------------------------------------
@@ -685,6 +879,12 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     if (!q) {
       // Постер не залежить від черги (QR → start=poster), тож кнопка є
       // навіть без виборів — інакше «🖨» зникає для нових користувачів.
+      // Етап 14 (kyiv): замість сітки — підказка про адресу.
+      if (kyivMode) {
+        const kb = posterRow(new InlineKeyboard()).row();
+        await reply(ctx, t.KYIV_QUEUES_HINT, { reply_markup: kb });
+        return;
+      }
       const kb = posterRow(queueGridKb(settings.queues)).row();
       await reply(ctx, t.NO_QUEUES_HINT, { reply_markup: kb });
       return;
@@ -765,6 +965,11 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const t = getT(lang);
     await reply(ctx, t.SIGNATURES.check);
     if (queues.length === 0) {
+      // Етап 14 (kyiv): замість сітки — підказка про адресу.
+      if (kyivMode) {
+        await reply(ctx, t.KYIV_QUEUES_HINT);
+        return;
+      }
       await reply(ctx, t.NO_QUEUES_HINT, { reply_markup: queueGridKb(settings.queues) });
       return;
     }
@@ -821,6 +1026,11 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const lang = settings.lang ?? 'uk';
     const t = getT(lang);
     if (queues.length === 0) {
+      // Етап 14 (kyiv): замість сітки — підказка про адресу.
+      if (kyivMode) {
+        await reply(ctx, t.KYIV_QUEUES_HINT);
+        return;
+      }
       await reply(ctx, t.NO_QUEUES_HINT, { reply_markup: queueGridKb(settings.queues) });
       return;
     }
@@ -1014,6 +1224,12 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
           await screenSettings(ctx);
           return;
         case 'map': {
+          // Етап 14 (kyiv): ЗОЕ-мережі в Києві немає — чесна заглушка,
+          // якщо клавіатура застаріла і ще містить цю кнопку.
+          if (kyivMode) {
+            await reply(ctx, t.NOT_READY);
+            return;
+          }
           // §11.2: WebApp-кнопка на екран «Карта» мінізастосунка. Якщо
           // WEBAPP_BASE_URL не налаштовано — чесна заглушка.
           const base = config.WEBAPP_BASE_URL.replace(/\/$/, '');
@@ -1087,6 +1303,24 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       return;
     }
 
+    // Етап 14 (kyiv): стани київського пошуку адреси.
+    if (state.mode === 'kyivHouse') {
+      // Числове повідомлення — номер будинку; текст без цифр — нова вулиця.
+      if (/\d/.test(text)) {
+        await kyivHouseQuery(ctx, state.streetId, state.street, text);
+      } else {
+        await setState(pool, ctx.from.id, null);
+        await kyivStreetSearch(ctx, text);
+      }
+      return;
+    }
+    if (state.mode === 'kyivStreetPick' || state.mode === 'kyivHousePick') {
+      // Вільний текст під час вибору з кнопок — вважаємо новим запитом.
+      await setState(pool, ctx.from.id, null);
+      await kyivStreetSearch(ctx, text);
+      return;
+    }
+
     return next();
   });
 
@@ -1095,6 +1329,11 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
   bot.on('message:text', async (ctx, next) => {
     if (!isPrivate(ctx) || !ctx.from) return next();
     const text = ctx.msg.text.trim();
+    // Етап 14 (kyiv): вільний текст — пошук вулиці в довіднику ДТЕК.
+    if (kyivMode) {
+      await kyivStreetSearch(ctx, text);
+      return;
+    }
     const parsed = parseAddressQuery(text);
     if (!parsed) return next(); // далі — §9.14 «не зрозумів»
     const lang = await langOf(ctx);
@@ -1173,9 +1412,37 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const lang = await langOf(ctx);
     const t = getT(lang);
 
+    // Етап 14 (kyiv): вибір вулиці з кнопок ДТЕК-пошуку.
+    if (data.startsWith('kyivs:')) {
+      const state = await readState(ctx);
+      if (!state || state.mode !== 'kyivStreetPick') return answer();
+      const s = state.streets[Number(data.slice('kyivs:'.length))];
+      if (!s) return answer();
+      await answer();
+      await kyivAskHouse(ctx, s.id, s.value);
+      return;
+    }
+
+    // Етап 14 (kyiv): вибір будинку з кнопок → група → збереження.
+    if (data.startsWith('kyivh:')) {
+      const state = await readState(ctx);
+      if (!state || state.mode !== 'kyivHousePick') return answer();
+      const h = state.houses[Number(data.slice('kyivh:'.length))];
+      if (!h) return answer();
+      await answer();
+      await kyivFinish(ctx, state.streetId, state.street, h);
+      return;
+    }
+
     // §6.3: перемикання черги — одразу зберігаємо, перемальовуємо сітку,
     // надсилаємо графік на сьогодні для нового набору.
     if (data.startsWith('q:')) {
+      // Етап 14 (kyiv): черга не обирається вручну — старі сітки ігноруємо.
+      if (kyivMode) {
+        await answer();
+        await reply(ctx, t.KYIV_QUEUES_HINT);
+        return;
+      }
       const q = data.slice(2);
       const user = await getUser(pool, userId);
       const settings = loadSettings(user?.settings);
@@ -1231,7 +1498,12 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       switch (item) {
         case 'queues':
           // §6.3: окреме повідомлення з сіткою черг (не редагування).
+          // Етап 14 (kyiv): замість сітки — підказка про адресу.
           await answer();
+          if (kyivMode) {
+            await reply(ctx, t.KYIV_QUEUES_HINT);
+            return;
+          }
           await reply(ctx, t.QUEUE_PICK, { reply_markup: queueGridKb(settings.queues) });
           return;
         case 'reminders':
@@ -1574,7 +1846,12 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
         // §9.11.1: статистика відключень за 7/30 днів для ваших черг.
         const { settings, queues } = await userQueues(ctx);
         if (queues.length === 0) {
+          // Етап 14 (kyiv): замість сітки — підказка про адресу.
           await answer();
+          if (kyivMode) {
+            await reply(ctx, t.KYIV_QUEUES_HINT);
+            return;
+          }
           await reply(ctx, t.NO_QUEUES_HINT, { reply_markup: queueGridKb(settings.queues) });
           return;
         }
@@ -1763,5 +2040,6 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
 
   // Прогрів кешу індексу адрес на старті: перший пошук не чекає навантаження
   // з БД і побудову (~20 мс + запит). Помилки ігноруємо — повтор на першому запиті.
-  void getIndex().catch(() => undefined);
+  // Етап 14 (kyiv): індекс ЗОЕ не використовуємо — не гріємо.
+  if (!kyivMode) void getIndex().catch(() => undefined);
 }
