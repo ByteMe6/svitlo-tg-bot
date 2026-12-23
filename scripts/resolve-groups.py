@@ -69,6 +69,22 @@ def norm_house(s: str) -> str:
     return re.sub(r"[\s\-–—.,]+", "", out)
 
 
+def street_queries(street: str):
+    """Варіанти query для /streets: OSM «105-та Садова» ↔ DTEK «Садова 105»."""
+    out = []
+    base = norm_street(street) or street.strip()
+    if base:
+        out.append(base)
+    m = re.match(r"^(\d+)-(?:ша|та|тя|й|ий)\s+(.+)$", street.strip(), re.I)
+    if m:
+        rest = norm_street(m.group(2))
+        if rest:
+            cand = f"{rest} {m.group(1)}"
+            if cand not in out:
+                out.append(cand)
+    return out
+
+
 def house_queries(h: str):
     """Варіанти query для /houses: DTEK часто не приймає «13-А» чи «12 оф313»."""
     raw = h.strip()
@@ -238,7 +254,7 @@ def load_addresses(path: str):
     return out
 
 
-def load_checkpoint(path: str, retry_notfound: bool = False):
+def load_checkpoint(path: str, retry_notfound: int = 0):
     done = {}
     if not os.path.exists(path):
         return done
@@ -256,9 +272,13 @@ def load_checkpoint(path: str, retry_notfound: bool = False):
                 continue
             if isinstance(g, str) and g:
                 done[(s, h)] = g
-            elif not retry_notfound or rec.get("retry") == 1:
-                if (s, h) not in done:
-                    done[(s, h)] = None
+            else:
+                # null-запис «готовий», якщо його вже перевіряли на цьому або
+                # вищому проході; retry_notfound=0 — взагалі не перепитуємо.
+                tries = int(rec.get("retry", 0) or 0)
+                if retry_notfound <= 0 or tries >= retry_notfound:
+                    if (s, h) not in done:
+                        done[(s, h)] = None
     return done
 
 
@@ -285,11 +305,11 @@ def load_existing(path: str):
     return done
 
 
-def append_checkpoint(path: str, street: str, house: str, group, retry: bool = False):
+def append_checkpoint(path: str, street: str, house: str, group, retry: int = 0):
     os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
     rec = {"s": street, "h": house, "g": group}
     if retry:
-        rec["retry"] = 1
+        rec["retry"] = retry
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         f.flush()
@@ -340,7 +360,14 @@ def main():
     ap.add_argument("--time-budget", type=int, default=900, help="секунд на запуск (0 = без ліміту)")
     ap.add_argument("--limit", type=int, default=0, help="макс. адрес за запуск (0 = без ліміту)")
     ap.add_argument("--existing", default="", help="готовий словник {street:{house:group}} (не чіпаємо)")
-    ap.add_argument("--retry-notfound", action="store_true", help="перевірити раніше не знайдені адреси")
+    ap.add_argument(
+        "--retry-notfound",
+        nargs="?",
+        const=1,
+        type=int,
+        default=0,
+        help="номер повторного проходу: перевіряти null із retry < N",
+    )
     args = ap.parse_args()
 
     try:
@@ -397,8 +424,11 @@ def main():
                 print(f"ліміт {args.limit} адрес за запуск — зупиняємось", flush=True)
                 break
             try:
-                streets = api.streets(norm_street(street) or street)
-                dtek_street = pick_street(streets, street)
+                dtek_street = None
+                for q in street_queries(street):
+                    dtek_street = pick_street(api.streets(q), street)
+                    if dtek_street:
+                        break
             except BlockedError:
                 blocked = True
                 break
