@@ -52,7 +52,7 @@ async function main(): Promise<void> {
 
   // Етап 14 (kyiv): конвеєр графіків — лише Yasno/ДТЕК (ігноруємо SOURCES).
   const sources = kyivMode
-    ? SOURCE_BUILDERS.filter((s) => s.name === 'kyiv_yasno')
+    ? SOURCE_BUILDERS.filter((s) => s.name === 'kyiv_yasno' || s.name === 'kyiv_backup')
     : buildSources(config.SOURCES);
   // Київ: з БД читаємо лише записи kyiv_yasno (старі ЗОЕ-рядки тих самих
   // дат не мають потрапляти в графіки — інакше «1.2…6.2» у пості каналу).

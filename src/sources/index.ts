@@ -7,11 +7,13 @@ import type { Source } from './types.js';
 import { zoeSiteSource } from './zoe-site.js';
 import { zoeChannelSource } from './zoe-channel.js';
 import { kyivYasnoSource } from './kyiv-yasno.js';
+import { kyivBackupSource } from './kyiv-backup.js';
 
 export const SOURCE_BUILDERS: Source[] = [
   zoeSiteSource,
   zoeChannelSource,
   kyivYasnoSource,
+  kyivBackupSource,
 ];
 
 export function buildSources(sourcesEnv: string): Source[] {
