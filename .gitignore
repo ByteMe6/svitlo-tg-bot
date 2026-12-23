@@ -159,3 +159,7 @@ vite.config.ts.timestamp-*
 
 # Зібраний фронтенд мінізастосунка (етап 8) — не комітимо
 src/webapp/dist/
+
+# Python
+__pycache__/
+*.pyc
