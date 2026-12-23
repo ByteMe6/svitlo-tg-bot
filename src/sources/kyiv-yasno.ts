@@ -272,44 +272,59 @@ async function getJsonViaReader(url: string, timeoutMs: number): Promise<unknown
   return JSON.parse(body) as unknown;
 }
 
-async function getJson(url: string, opts: KyivFetchOpts): Promise<unknown> {
-  // Якщо задано KYIV_PROXY_URL (WireGuard/SOCKS5) — увесь трафік до Yasno
-  // (карта, пошук адрес, графік) іде лише через нього, без прямого IP.
-  const proxyUrl = process.env.KYIV_PROXY_URL?.trim();
-  if (proxyUrl) {
-    try {
-      return await getJsonViaProxy(url, proxyUrl, opts.timeoutMs);
-    } catch (err) {
-      logger.warn({ err: String(err), url }, 'Yasno через VPN недоступний — пробуємо reader');
-      return await getJsonViaReader(url, opts.timeoutMs);
-    }
-  }
-  // Прямий запит; після 403/мережевої помилки — cooldown, щоб не бити
-  // заблокований IP на кожному запиті, і одразу резервний шлях через reader.
-  if (Date.now() < directBlockedUntil) {
-    return await getJsonViaReader(url, opts.timeoutMs);
-  }
+/** Маршрут запиту: 'map' — лише VPN (без фолбеку), 'fallback' — direct→VPN→Jina. */
+type KyivRoute = 'map' | 'fallback';
+
+/** Прямий запит (без проксі); 403/429/мережева помилка включає cooldown. */
+async function getJsonDirect(url: string, timeoutMs: number): Promise<unknown> {
   try {
     const res = await fetch(url, {
       headers: {
         'User-Agent': BROWSER_USER_AGENT,
-        'Accept': 'application/json',
+        Accept: 'application/json',
       },
-      signal: AbortSignal.timeout(opts.timeoutMs),
+      signal: AbortSignal.timeout(timeoutMs),
     });
-    if (res.status === 403 || res.status === 429) {
-      directBlockedUntil = Date.now() + DIRECT_COOLDOWN_MS;
-      logger.warn({ status: res.status, url }, 'Yasno блокує IP — переходимо на reader r.jina.ai');
-      return await getJsonViaReader(url, opts.timeoutMs);
-    }
     if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText} для ${url}`);
     return await res.json();
   } catch (err) {
-    if (Date.now() < directBlockedUntil) throw err;
     directBlockedUntil = Date.now() + DIRECT_COOLDOWN_MS;
-    logger.warn({ err: String(err), url }, 'Yasno недоступний — пробуємо reader r.jina.ai');
-    return await getJsonViaReader(url, opts.timeoutMs);
+    throw err;
   }
+}
+
+async function getJson(
+  url: string,
+  opts: KyivFetchOpts,
+  route: KyivRoute = 'fallback',
+): Promise<unknown> {
+  const proxyUrl = process.env.KYIV_PROXY_URL?.trim();
+
+  // Карта/адреси — ЗАВЖДИ лише через WireGuard. Жодного фолбеку (ні прямого
+  // запиту, ні reader): якщо VPN ліг або вперся в ліміт — чесна помилка.
+  if (route === 'map') {
+    if (!proxyUrl) {
+      throw new Error('карта: KYIV_PROXY_URL не задано (лише через WireGuard)');
+    }
+    return await getJsonViaProxy(url, proxyUrl, opts.timeoutMs);
+  }
+
+  // Решта (графік тощо): фолбек-ланцюг БЕЗ проксі → WireGuard → reader.
+  if (Date.now() >= directBlockedUntil) {
+    try {
+      return await getJsonDirect(url, opts.timeoutMs);
+    } catch (err) {
+      logger.warn({ err: String(err), url }, 'Yasno напряму недоступний — фолбек');
+    }
+  }
+  if (proxyUrl) {
+    try {
+      return await getJsonViaProxy(url, proxyUrl, opts.timeoutMs);
+    } catch (err) {
+      logger.warn({ err: String(err), url }, 'Yasno через VPN недоступний — reader');
+    }
+  }
+  return await getJsonViaReader(url, opts.timeoutMs);
 }
 
 /** Пошук вулиць у Києві (query — частина назви, кирилицею). */
@@ -322,7 +337,7 @@ export async function fetchKyivStreets(
     dsoId: KYIV_DSO_ID,
     query,
   });
-  return parseKyivAddressList(await getJson(url, opts));
+  return parseKyivAddressList(await getJson(url, opts, 'map'));
 }
 
 /** Пошук будинків на вулиці (streetId з fetchKyivStreets). */
@@ -337,7 +352,7 @@ export async function fetchKyivHouses(
     streetId,
     query,
   });
-  return parseKyivAddressList(await getJson(url, opts));
+  return parseKyivAddressList(await getJson(url, opts, 'map'));
 }
 
 /**
@@ -356,7 +371,7 @@ export async function fetchKyivGroup(
     houseId,
   });
   try {
-    return parseKyivGroup(await getJson(url, opts));
+    return parseKyivGroup(await getJson(url, opts, 'map'));
   } catch (e) {
     if (e instanceof Error && e.message.startsWith('HTTP 404')) return null;
     throw e;
