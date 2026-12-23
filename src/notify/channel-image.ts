@@ -229,6 +229,8 @@ export type KyivStatusCardInput = {
   /** Інтервали відключень черги на день. */
   ranges: TimeRange[];
   lang?: 'uk' | 'ru';
+  /** 'jpeg' — для inline-карток Telegram (photo_url вимагає JPEG). */
+  format?: 'png' | 'jpeg';
 };
 
 function pluralN(n: number, one: string, few: string, many: string, lang: 'uk' | 'ru'): string {
@@ -424,5 +426,7 @@ export function renderKyivStatusCard(input: KyivStatusCardInput): Buffer {
     height - 34,
   );
 
-  return Buffer.from(canvas.toBuffer('image/png'));
+  return Buffer.from(
+    input.format === 'jpeg' ? canvas.toBuffer('image/jpeg') : canvas.toBuffer('image/png'),
+  );
 }

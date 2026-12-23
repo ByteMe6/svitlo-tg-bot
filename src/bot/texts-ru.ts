@@ -607,6 +607,26 @@ export function kyivInlineAddressTitle(street: string, house: string, group: str
   return `${street}, ${house} · группа ${group}`;
 }
 
+
+/** Підпис-підзаголовок inline-картки: «сьогодні · оновлено HH:MM». */
+export function inlineTodayLabel(updated: string | null): string {
+  return `сегодня${updated ? ` · обновлено ${updated}` : ''}`;
+}
+
+/** HTML-картка графіка для inline-режиму (caption / текст повідомлення). */
+export function inlineScheduleHtml(
+  title: string,
+  subtitle: string | null,
+  ranges: TimeRange[],
+): string {
+  const head = `${ranges.length > 0 ? '🔴' : '🟢'} <b>${escHtml(title)}</b>`;
+  const body =
+    ranges.length > 0
+      ? `<blockquote>🔴 без світла <b>${escHtml(fmtRanges(ranges))}</b></blockquote>`
+      : '<blockquote>🟢 отключений нет</blockquote>';
+  return [head, ...(subtitle ? [`<i>${escHtml(subtitle)}</i>`] : []), '', body].join('\n');
+}
+
 export const KYIV_INLINE_NO_GROUP = 'адрес не найден в справочнике ДТЭК';
 
 // --- §6.8 «У чат будинку» -----------------------------------------------------------------------------------------

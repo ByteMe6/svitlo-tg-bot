@@ -108,6 +108,7 @@ import {
   formatDateHuman,
   fromMinutes,
   fmtRanges,
+  escHtml,
   isWithin30Min,
   outageHoursForQueues,
   toMinutes,
@@ -180,6 +181,8 @@ const GROUP_COMMANDS = new Set(['start', 'status', 'queues', 'help']);
 
 /** Тип статті для inline-відповідей (grammy не ре-експортує його напряму). */
 type InlineArticle = ReturnType<ReturnType<typeof InlineQueryResultBuilder.article>['text']>;
+type InlinePhoto = ReturnType<typeof InlineQueryResultBuilder.photo>;
+type InlineCard = InlineArticle | InlinePhoto;
 
 type KnownGroup = { title: string; at: string };
 
@@ -2662,9 +2665,47 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const query = (ctx.inlineQuery?.query ?? '').trim();
     if (!query) return;
     // Етап 7: мова користувача, що ввів запит (§6.7; типово 'uk').
-    const t = getT(await langOf(ctx));
+    const lang = await langOf(ctx);
+    const t = getT(lang);
     const day = await schedules.today().catch(() => null);
-    const results: InlineArticle[] = [];
+    const updated = schedules.updatedLabel(day);
+    const user = await getUser(pool, ctx.from?.id ?? 0).catch(() => null);
+    const settings = loadSettings(user?.settings);
+    const chartBase = (config.WEBAPP_BASE_URL || '').replace(/\/$/, '');
+    const withPhoto = settings.scheduleImage && chartBase.length > 0;
+    const results: InlineCard[] = [];
+
+    /** Картка inline: з картинкою (якщо увімкнено в налаштуваннях) або HTML-текст. */
+    const pushCard = (opts: {
+      id: string;
+      title: string;
+      desc: string;
+      html: string;
+      openUrl: string;
+      btn: string;
+      queue?: string;
+    }): void => {
+      const kb = new InlineKeyboard().url(opts.btn, opts.openUrl);
+      if (withPhoto && opts.queue) {
+        const photoUrl = `${chartBase}/api/inline-chart/${encodeURIComponent(opts.queue)}.jpg?lang=${lang}&v=${encodeURIComponent(`${day?.date ?? ''}-${updated ?? ''}`)}`;
+        results.push(
+          InlineQueryResultBuilder.photo(opts.id, photoUrl, {
+            title: opts.title,
+            description: opts.desc,
+            caption: opts.html,
+            parse_mode: 'HTML',
+            reply_markup: kb,
+          }),
+        );
+      } else {
+        results.push(
+          InlineQueryResultBuilder.article(opts.id, opts.title, {
+            description: opts.desc,
+            reply_markup: kb,
+          }).text(opts.html, { parse_mode: 'HTML' }),
+        );
+      }
+    };
 
     // Задача №3.3: київський inline — групи Yasno або адреса через довідник
     // ДТЕК (бюджет ≤3 мережевих запитів на холодний запит: вулиці → будинки → група).
@@ -2673,17 +2714,18 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
         const parsed = parseKyivInlineQuery(query);
         if (parsed?.kind === 'groups') {
           for (const g of parsed.groups.slice(0, 10)) {
-            const desc = t.kyivInlineScheduleDesc(day?.ranges[g] ?? []);
+            const ranges = day?.ranges[g] ?? [];
+            const desc = t.kyivInlineScheduleDesc(ranges);
             const title = t.kyivInlineGroupTitle(g);
-            results.push(
-              InlineQueryResultBuilder.article(`g-${g}`, title, {
-                description: desc,
-                reply_markup: new InlineKeyboard().url(
-                  t.KYIV_INLINE_OPEN,
-                  `https://t.me/${config.BOT_USERNAME}?start=${encodeURIComponent(g)}`,
-                ),
-              }).text(`${title}\n${desc}`),
-            );
+            pushCard({
+              id: `g-${g}`,
+              title,
+              desc,
+              html: t.inlineScheduleHtml(title, t.inlineTodayLabel(updated), ranges),
+              openUrl: `https://t.me/${config.BOT_USERNAME}?start=${encodeURIComponent(g)}`,
+              btn: t.KYIV_INLINE_OPEN,
+              queue: g,
+            });
           }
         } else if (parsed && kyivDirectory) {
           const streets = await kyivDirectory.streets(parsed.street).catch(() => []);
@@ -2696,20 +2738,29 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
             const best = pickBestHouse(houses, houseQuery);
             if (best) {
               const ref = await kyivDirectory.group(st.id, best.id).catch(() => null);
-              const gk = ref ? kyivGroupKey(ref) : '—';
-              const title = t.kyivInlineAddressTitle(st.value, best.value, gk);
-              const desc = ref
-                ? t.kyivInlineScheduleDesc(day?.ranges[gk] ?? [])
-                : t.KYIV_INLINE_NO_GROUP;
-              results.push(
-                InlineQueryResultBuilder.article('addr', title, {
-                  description: desc,
-                  reply_markup: new InlineKeyboard().url(
-                    t.KYIV_INLINE_OPEN,
-                    `https://t.me/${config.BOT_USERNAME}?start=${encodeURIComponent(`${st.value} ${best.value}`)}`,
-                  ),
-                }).text(`${title}\n${desc}`),
-              );
+              const gk = ref ? kyivGroupKey(ref) : null;
+              const title = t.kyivInlineAddressTitle(st.value, best.value, gk ?? '—');
+              const openUrl = `https://t.me/${config.BOT_USERNAME}?start=${encodeURIComponent(`${st.value} ${best.value}`)}`;
+              if (gk) {
+                const ranges = day?.ranges[gk] ?? [];
+                pushCard({
+                  id: 'addr',
+                  title,
+                  desc: t.kyivInlineScheduleDesc(ranges),
+                  html: t.inlineScheduleHtml(title, t.inlineTodayLabel(updated), ranges),
+                  openUrl,
+                  btn: t.KYIV_INLINE_OPEN,
+                  queue: gk,
+                });
+              } else {
+                const html = `<b>${escHtml(title)}</b>\n<i>${escHtml(t.KYIV_INLINE_NO_GROUP)}</i>`;
+                results.push(
+                  InlineQueryResultBuilder.article('addr', title, {
+                    description: t.KYIV_INLINE_NO_GROUP,
+                    reply_markup: new InlineKeyboard().url(t.KYIV_INLINE_OPEN, openUrl),
+                  }).text(html, { parse_mode: 'HTML' }),
+                );
+              }
             }
           }
         }
@@ -2725,16 +2776,17 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const qs = found.filter((q) => (ALL_QUEUES as string[]).includes(q)) as QueueId[];
     if (qs.length > 0 && qs.length === found.length) {
       for (const q of qs.slice(0, 10)) {
-        const desc = t.inlineQueueDesc(day?.ranges[q] ?? []);
-        results.push(
-          InlineQueryResultBuilder.article(`q-${q}`, t.inlineQueueTitle(q), {
-            description: desc,
-            reply_markup: new InlineKeyboard().url(
-              t.INLINE_SUBSCRIBE,
-              `https://t.me/${config.BOT_USERNAME}?start=${q}`,
-            ),
-          }).text(`${t.inlineQueueTitle(q)}\n${desc}`),
-        );
+        const ranges = day?.ranges[q] ?? [];
+        const title = t.inlineQueueTitle(q);
+        pushCard({
+          id: `q-${q}`,
+          title,
+          desc: t.inlineQueueDesc(ranges),
+          html: t.inlineScheduleHtml(title, t.inlineTodayLabel(updated), ranges),
+          openUrl: `https://t.me/${config.BOT_USERNAME}?start=${q}`,
+          btn: t.INLINE_SUBSCRIBE,
+          queue: q,
+        });
       }
     } else {
       // Запит-адреса: вулиця + номер будинку (§6.7).
@@ -2743,16 +2795,18 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
         const index = await getIndex().catch(() => null);
         const matches = index ? index.lookup(parsed) : [];
         for (const [i, m] of matches.slice(0, 10).entries()) {
-          const desc = t.inlineBuildingDesc(m.street, m.house, m.queue, day?.ranges[m.queue] ?? []);
-          results.push(
-            InlineQueryResultBuilder.article(`addr-${i}`, `${m.street}, ${m.house}`, {
-              description: desc,
-              reply_markup: new InlineKeyboard().url(
-                t.INLINE_SUBSCRIBE_ADDRESS,
-                `https://t.me/${config.BOT_USERNAME}?start=${encodeURIComponent(`${m.street} ${m.house}`)}`,
-              ),
-            }).text(desc),
-          );
+          const ranges = day?.ranges[m.queue] ?? [];
+          const title = `${m.street}, ${m.house} · ${t.inlineQueueTitle(m.queue)}`;
+          const desc = t.inlineBuildingDesc(m.street, m.house, m.queue, ranges);
+          pushCard({
+            id: `addr-${i}`,
+            title,
+            desc,
+            html: t.inlineScheduleHtml(title, t.inlineTodayLabel(updated), ranges),
+            openUrl: `https://t.me/${config.BOT_USERNAME}?start=${encodeURIComponent(`${m.street} ${m.house}`)}`,
+            btn: t.INLINE_SUBSCRIBE_ADDRESS,
+            queue: m.queue,
+          });
         }
       }
     }

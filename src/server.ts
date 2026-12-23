@@ -13,6 +13,9 @@ import { RateLimiter } from './api/rate-limit.js';
 import { createApiRouter, type AuthedRequest } from './api/routes.js';
 import { createPublicMapRouter } from './api/map-public.js';
 import { getQrSvg, normalizePosterParams, qrDeepLink, renderPosterPage } from './poster.js';
+import { renderKyivStatusCard } from './notify/channel-image.js';
+import { formatDateHuman } from './bot/format.js';
+import { getT } from './bot/locale.js';
 import { BOT_USERNAME_DEFAULT } from './config.js';
 import { recordAnalytics } from './storage/analytics.js';
 import type { KyivDirectory } from './sources/kyiv-directory.js';
@@ -85,6 +88,66 @@ export function startServer(port: number, pool: Pool, deps: ServerDeps): Server 
     }
   };
   app.get(['/poster', '/poster/'], (req, res) => { void sendPoster(req, res); });
+
+  // --- Публічна картинка графіка для inline-режиму (photo_url → JPEG) ----
+  // Telegram вимагає для InlineQueryResultPhoto саме JPEG за URL.
+  const inlineChartCache = new Map<string, { jpg: Buffer; at: number }>();
+  app.get('/api/inline-chart/:file', (req: Request, res: Response) => {
+    void (async () => {
+      try {
+        const m = /^(\d{1,2}\.\d)\.jpg$/.exec(String(req.params.file));
+        if (!m) {
+          res.status(404).type('text/plain').send('not found');
+          return;
+        }
+        const queue = m[1]!;
+        const lang: 'uk' | 'ru' = req.query.lang === 'ru' ? 'ru' : 'uk';
+        const day = await deps.schedules.today();
+        if (!day) {
+          res.status(404).type('text/plain').send('schedule not found');
+          return;
+        }
+        const ranges = day.ranges[queue as keyof typeof day.ranges] ?? [];
+        const updated = deps.schedules.updatedLabel(day);
+        const key = `${queue}|${day.date}|${updated ?? ''}|${lang}|${JSON.stringify(ranges)}`;
+        let hit = inlineChartCache.get(key);
+        const now = Date.now();
+        if (!hit) {
+          const t = getT(lang);
+          const subtitle = [
+            formatDateHuman(day.date, lang),
+            updated ? `${t.UPDATED_WORD} ${updated}` : null,
+          ]
+            .filter((x): x is string => !!x)
+            .join(' · ');
+          const jpg = renderKyivStatusCard({
+            title: lang === 'ru' ? 'График отключений на сегодня' : 'Графік відключень на сьогодні',
+            subtitle,
+            queue,
+            label: null,
+            ranges,
+            lang,
+            format: 'jpeg',
+          });
+          hit = { jpg, at: now };
+          if (inlineChartCache.size > 200) {
+            for (const [k, v] of inlineChartCache) {
+              if (now - v.at > 300_000 || inlineChartCache.size > 200) inlineChartCache.delete(k);
+            }
+          }
+          inlineChartCache.set(key, hit);
+        }
+        res
+          .status(200)
+          .set('Content-Type', 'image/jpeg')
+          .set('Cache-Control', 'public, max-age=60')
+          .send(hit.jpg);
+      } catch (err) {
+        logger.error({ err: String(err) }, 'inline chart: помилка рендера');
+        res.status(500).type('text/plain').send('chart error');
+      }
+    })();
+  });
 
   // Аналітичний beacon друку (ТЗ §11.5.8): публічний, без initData, не більше
   // одного разу за відкриття (клієнт гарантує; тут — м'який ліміт на IP).
