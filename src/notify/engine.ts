@@ -184,8 +184,23 @@ export class Watcher {
         today,
       });
       if (!result) {
+        // Джерело тимчасово недоступне — закріплений статус усе одно
+        // оновлюємо зі збереженого графіка (час «зараз», перебіг дня).
         // Наступний запуск — у finally нижче (раніше scheduleNext тут давав
         // подвійний таймер: при недоступному джерелі цикли множились → CPU 100%).
+        const storedDays: DaySchedule[] = [];
+        for (const d of [today, addDays(today, 1)]) {
+          const st = await getStoredDay(this.deps.pool, d);
+          if (!st) continue;
+          storedDays.push({
+            date: d,
+            updatedAt: st.updatedAt,
+            ranges: st.ranges,
+            source: 'stored',
+            fetchedAt: now,
+          });
+        }
+        if (storedDays.length > 0) await this.refreshStatuses(storedDays, now, false);
         return;
       }
       await saveDaySchedules(this.deps.pool, result.schedules);
