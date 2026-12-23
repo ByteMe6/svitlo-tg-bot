@@ -262,29 +262,17 @@ export function formatKyivDayCaption(input: DayPostInput): string {
   const body: string[] = [...kept];
   if (truncated) body.push('<i>…решта груп — на картинці</i>');
 
-  // 2) Журнал змін — лише якщо лишилось місце.
+  // 2) Журнал змін: у підписі не виводимо простирадло «1.1: додано...;
+  // 2.1: додано...; ...» — воно нечитабельне. Лише короткий рядок про час
+  // останньої зміни (деталі — в окремих повідомленнях бота/груп).
   if (!truncated && changeLog.length > 0) {
-    const header = '✏️ <b>Що змінювалось</b>';
-    const withHeader = [...body, '', header];
-    let used = visibleTextLen(build(withHeader));
-    if (used + 40 <= 1024) {
-      const logLines: string[] = [header];
-      for (const e of changeLog) {
-        const prefix = `<i>${escPostHtml(e.time)}</i> `;
-        const room = 1024 - used - visibleTextLen(prefix) - 1;
-        if (room < 10) break;
-        let raw = e.text;
-        if (raw.length > room) raw = raw.slice(0, Math.max(1, room - 1)) + '…';
-        const line = `${prefix}${escPostHtml(raw)}`;
-        const lineVisible = visibleTextLen(line);
-        if (used + lineVisible + 1 > 1024) break;
-        logLines.push(line);
-        used += lineVisible + 1;
-      }
-      if (logLines.length > 1) body.push('', ...logLines);
+    const last = changeLog[0]!;
+    let line = `✏️ <i>Зміни о ${escPostHtml(last.time)}</i>`;
+    if (changedGroups.length > 0 && changedGroups.length < 60) {
+      line += ` · <b>${changedGroups.length}</b> груп`;
     }
+    if (visibleTextLen(build([...body, '', line])) <= 1024) body.push('', line);
   }
-
   const text = build(body);
   if (visibleTextLen(text) <= 1024) return text;
   // Останній запобіжник: без журналу й без обрізаних рядків.

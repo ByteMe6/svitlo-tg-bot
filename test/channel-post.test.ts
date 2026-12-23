@@ -422,5 +422,7 @@ describe('formatKyivDayCaption (photo+caption, ліміт 1024)', () => {
     expect(visible).toBeLessThanOrEqual(1024);
     expect(cap).toContain('<blockquote>🔴 <b>1.1, 13.1, 25.1, 37.1, 49.1</b>');
     expect(cap).toContain('Графік у цьому пості завжди актуальний.');
+    expect(cap).toContain('Зміни о 12:26');
+    expect(cap).not.toContain('додано ...;');
   });
 });
