@@ -1,0 +1,138 @@
+name: Resolve Kyiv address groups
+
+# Автономний резолв адрес Києва → черги Ясно/ДТЕК у JSON.
+# Кожен шар (0..7) — окремий runner зі своїм IP, свій стан у гілці
+# map-state-<i>; прогрес у JSONL-чекпоінті, тож можна перериватись
+# будь-коли. Після кожного запуску злитий JSON публікується в
+# артефакт kyiv-groups та гілку map-groups (kyiv-groups.json).
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Макс. адрес на шар за цей запуск (0 = без ліміту)'
+        default: '0'
+      rate:
+        description: 'Запитів/сек на один runner'
+        default: '3'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: resolve-kyiv
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore shard state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          STATE_DIR="$RUNNER_TEMP/state-${{ matrix.shard }}"
+          echo "STATE_DIR=$STATE_DIR" >> "$GITHUB_ENV"
+          echo "STATE_URL=$URL" >> "$GITHUB_ENV"
+          if git ls-remote --exit-code --heads "$URL" "map-state-${{ matrix.shard }}" >/dev/null 2>&1; then
+            git clone --depth 1 --branch "map-state-${{ matrix.shard }}" "$URL" "$STATE_DIR"
+          else
+            mkdir -p "$STATE_DIR"
+            git -C "$STATE_DIR" init -q
+          fi
+
+      - name: Resolve addresses shard ${{ matrix.shard }}/8
+        env:
+          LIMIT: ${{ github.event.inputs.limit || '0' }}
+          RATE: ${{ github.event.inputs.rate || '3' }}
+        run: |
+          set -euo pipefail
+          ARGS="--addresses data/kyiv-addresses.json.gz --checkpoint ${STATE_DIR}/shard-${{ matrix.shard }}.jsonl --out ${STATE_DIR}/shard-${{ matrix.shard }}.json --shard ${{ matrix.shard }}/8 --rate ${RATE} --time-budget 850"
+          if [ "${LIMIT}" != "0" ]; then ARGS="${ARGS} --limit ${LIMIT}"; fi
+          python3 scripts/resolve-groups.py ${ARGS}
+
+      - name: Publish shard state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$STATE_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "no changes"
+          else
+            git commit -q -m "state: shard ${{ matrix.shard }} ($(date -u +%Y-%m-%dT%H:%MZ))"
+            git push -q "$STATE_URL" "HEAD:map-state-${{ matrix.shard }}"
+          fi
+
+  merge:
+    needs: resolve
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Merge shard JSONs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          rm -rf /tmp/shards && mkdir -p /tmp/shards
+          for i in 0 1 2 3 4 5 6 7; do
+            if git ls-remote --exit-code --heads "$URL" "map-state-$i" >/dev/null 2>&1; then
+              git clone -q --depth 1 --branch "map-state-$i" "$URL" "/tmp/shards/$i"
+            fi
+          done
+          python3 - <<'PY'
+          import glob, json, datetime
+          merged = {}
+          total = resolved = not_found = pending = 0
+          for p in sorted(glob.glob('/tmp/shards/*/shard-*.json')):
+              d = json.load(open(p, encoding='utf-8'))
+              total += d.get('total', 0)
+              resolved += d.get('resolved', 0)
+              not_found += d.get('notFound', 0)
+              pending += d.get('pending', 0)
+              for st, houses in d.get('addresses', {}).items():
+                  merged.setdefault(st, {}).update(houses)
+          for st in list(merged):
+              merged[st] = dict(sorted(merged[st].items()))
+          out = {
+              'generatedAt': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              'total': total,
+              'resolved': resolved,
+              'notFound': not_found,
+              'pending': pending,
+              'addresses': dict(sorted(merged.items())),
+          }
+          with open('/tmp/kyiv-groups.json', 'w', encoding='utf-8') as f:
+              json.dump(out, f, ensure_ascii=False, indent=1)
+          print(f"merged: total={total} resolved={resolved} notFound={not_found} pending={pending}")
+          PY
+          mkdir -p /tmp/out && cp /tmp/kyiv-groups.json /tmp/out/kyiv-groups.json
+          cd /tmp/out
+          git init -q
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add kyiv-groups.json
+          git commit -q -m "kyiv-groups.json ($(date -u +%Y-%m-%dT%H:%MZ))"
+          git push -q --force "$URL" "HEAD:map-groups"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kyiv-groups
+          path: /tmp/kyiv-groups.json
+          retention-days: 30
