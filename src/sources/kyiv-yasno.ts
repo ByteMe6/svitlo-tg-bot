@@ -24,6 +24,7 @@
 // 'NotPlanned' = світло; status дня: 'ScheduleApplies' | 'WaitingForSchedule'.
 
 import type { DaySchedule, TimeRange } from '../model/types.js';
+import { logger } from '../logger.js';
 import { BROWSER_USER_AGENT } from './http.js';
 import type { Source, SourceFetchOpts } from './types.js';
 
@@ -219,16 +220,59 @@ export function parseKyivWeekForecast(json: unknown): KyivWeekForecast {
 
 export type KyivFetchOpts = { timeoutMs: number };
 
-async function getJson(url: string, opts: KyivFetchOpts): Promise<unknown> {
-  const res = await fetch(url, {
+/** Скільки часу не турбуємо прямий app.yasno.ua після блокування (мс). */
+const DIRECT_COOLDOWN_MS = 5 * 60 * 1000;
+let directBlockedUntil = 0;
+
+/** JSON через публічний reader r.jina.ai: інший вихідний IP, обхід IP-бану Incapsula. */
+async function getJsonViaReader(url: string, timeoutMs: number): Promise<unknown> {
+  const res = await fetch(`https://r.jina.ai/${url}`, {
     headers: {
       'User-Agent': BROWSER_USER_AGENT,
-      'Accept': 'application/json',
+      Accept: 'text/plain',
     },
-    signal: AbortSignal.timeout(opts.timeoutMs),
+    signal: AbortSignal.timeout(Math.max(timeoutMs, 15_000)),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText} для ${url}`);
-  return await res.json();
+  if (!res.ok) throw new Error(`reader HTTP ${res.status} ${res.statusText}`);
+  const text = await res.text();
+  const marker = 'Markdown Content:';
+  let body = text;
+  const idx = text.indexOf(marker);
+  if (idx >= 0) body = text.slice(idx + marker.length);
+  body = body.trim();
+  if (body.startsWith('```')) {
+    body = body.replace(/^```[^\n]*\n?/, '').replace(/```\s*$/, '').trim();
+  }
+  return JSON.parse(body) as unknown;
+}
+
+async function getJson(url: string, opts: KyivFetchOpts): Promise<unknown> {
+  // Прямий запит; після 403/мережевої помилки — cooldown, щоб не бити
+  // заблокований IP на кожному запиті, і одразу резервний шлях через reader.
+  if (Date.now() < directBlockedUntil) {
+    return await getJsonViaReader(url, opts.timeoutMs);
+  }
+  try {
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': BROWSER_USER_AGENT,
+        'Accept': 'application/json',
+      },
+      signal: AbortSignal.timeout(opts.timeoutMs),
+    });
+    if (res.status === 403 || res.status === 429) {
+      directBlockedUntil = Date.now() + DIRECT_COOLDOWN_MS;
+      logger.warn({ status: res.status, url }, 'Yasno блокує IP — переходимо на reader r.jina.ai');
+      return await getJsonViaReader(url, opts.timeoutMs);
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText} для ${url}`);
+    return await res.json();
+  } catch (err) {
+    if (Date.now() < directBlockedUntil) throw err;
+    directBlockedUntil = Date.now() + DIRECT_COOLDOWN_MS;
+    logger.warn({ err: String(err), url }, 'Yasno недоступний — пробуємо reader r.jina.ai');
+    return await getJsonViaReader(url, opts.timeoutMs);
+  }
 }
 
 /** Пошук вулиць у Києві (query — частина назви, кирилицею). */
