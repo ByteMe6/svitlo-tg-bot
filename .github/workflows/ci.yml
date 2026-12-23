@@ -38,6 +38,11 @@ jobs:
     needs: build-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
+    # Два швидкі пуші в master не мають деплоїтися одночасно (інакше
+    # git pull/fetch на сервері конфліктує: "Cannot fast-forward to multiple branches").
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
 
