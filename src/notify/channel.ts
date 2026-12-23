@@ -31,7 +31,7 @@ import {
 import { renderKyivDayImage } from './channel-image.js';
 
 /** Версія формату тексту поста: зміна → примусове перередагування наявного поста. */
-const POST_TEXT_VERSION = 't4';
+const POST_TEXT_VERSION = 't5';
 const postFp = (r: Record<string, unknown>): string =>
   `${POST_TEXT_VERSION}|${fingerprintRanges(r as never)}`;
 
