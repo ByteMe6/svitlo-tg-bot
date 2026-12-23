@@ -223,3 +223,79 @@ describe('dedupeKnownGroups (група не дублюється після п�
     expect(Object.keys(out)).toEqual(['-100222']);
   });
 });
+
+
+describe('HTML-форматування закріпленого статусу', () => {
+  const base = {
+    queue: '4.1' as const,
+    label: 'Дім',
+    todayRanges: [
+      { start: '08:00', end: '10:30' },
+      { start: '16:00', end: '17:00' },
+    ],
+    updated: '21:30',
+  };
+
+  it('UK: статус жирним, адреса без подвійного 🏠, сьогодні й завтра в цитатах', () => {
+    const text = T.statusTextHtml({
+      ...base,
+      status: { kind: 'outage', untilMin: 1020, lightUntilMin: 960, moreOutagesToday: false },
+      tomorrowRanges: [{ start: '08:00', end: '10:00' }],
+    });
+    expect(text).toContain('<b>Немає світла</b> · до 17:00');
+    expect(text).toContain('🏠 Дім · Черга 4.1');
+    expect(text).not.toContain('🏠 🏠');
+    expect(text).toContain('📅 <b>Сьогодні</b>');
+    expect(text).toContain('<blockquote>🔴 без світла <b>08:00 – 10:30, 16:00 – 17:00</b></blockquote>');
+    expect(text).toContain('📅 <b>Завтра</b>');
+    expect(text).toContain('<blockquote>🔴 без світла <b>08:00 – 10:00</b></blockquote>');
+    expect(text).toContain('<i>Оновлено 21:30 · Yasno</i>');
+  });
+
+  it('RU: той самий паритет форматів', async () => {
+    const TR = await import('../src/bot/texts-ru.js');
+    const text = TR.statusTextHtml({
+      ...base,
+      status: {
+        kind: 'power',
+        next: { startMin: 960, endMin: 1020 },
+      },
+      tomorrowRanges: [],
+    } as never);
+    expect(text).toContain('<b>Свет есть</b> · отключат в 16:00');
+    expect(text).toContain('🏠 Дом · Очередь 4.1');
+    expect(text).toContain('<blockquote>🔴 без света <b>08:00 – 10:30, 16:00 – 17:00</b></blockquote>');
+    expect(text).toContain('📅 <b>Завтра:</b> 🟢 отключений нет');
+  });
+
+  it('порожній графік сьогодні — зелена цитата без «Світло є» двічі', () => {
+    const text = T.statusTextHtml({
+      ...base,
+      todayRanges: [],
+      status: { kind: 'power', next: null },
+      tomorrowRanges: null,
+    });
+    expect(text).toContain('🟢 <b>Світло є</b> · до кінця дня відключень немає');
+    expect(text).not.toContain('Світло є. Наступне');
+    expect(text).toContain('📅 <b>Завтра:</b> графіка ще немає');
+  });
+});
+
+describe('картка-графік однієї черги', () => {
+  it('портретна й читабельна (висота > половини ширини)', async () => {
+    const { renderKyivStatusCard } = await import('../src/notify/channel-image.js');
+    const png = renderKyivStatusCard({
+      title: 'Графік відключень на сьогодні',
+      subtitle: '23 грудня · оновлено 21:30',
+      queue: '4.1',
+      label: '🏠 Дім',
+      ranges: [{ start: '08:00', end: '10:30' }],
+      lang: 'uk',
+    });
+    expect(png.subarray(1, 4).toString('ascii')).toBe('PNG');
+    const w = png.readUInt32BE(16);
+    const h = png.readUInt32BE(20);
+    expect(w).toBe(1080);
+    expect(h).toBeGreaterThan(w * 0.55);
+  });
+});

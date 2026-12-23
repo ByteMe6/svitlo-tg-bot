@@ -399,6 +399,7 @@ export function statusText(a: {
   status: import('./format.js').NowStatus;
   queue: QueueId;
   label: string | null;
+  todayRanges: TimeRange[];
   tomorrowRanges: TimeRange[] | null;
   updated: string | null;
 }): string {
@@ -413,27 +414,27 @@ export function statusText(a: {
   lines.push('');
   lines.push(
     a.label
-      ? `🏠 ${labelDisplay(a.label, 'ru')} · Очередь ${a.queue}`
-      : `🏠 Очередь ${a.queue}`,
+      ? `${labelDisplay(a.label, 'ru')} · Очередь ${a.queue}`
+      : `Очередь ${a.queue}`,
   );
-  if (a.status.kind === 'power' && a.status.next) {
-    lines.push(
-      `🟢 Свет есть. Следующее отключение ${fromMinutes(a.status.next.startMin)}–${fromMinutes(a.status.next.endMin)}`,
-    );
-  }
+  lines.push('');
+  lines.push('📅 Сегодня');
+  lines.push(
+    a.todayRanges.length > 0
+      ? `🔴 без света ${fmtRanges(a.todayRanges)}`
+      : '🟢 отключений нет',
+  );
   lines.push('');
   if (a.tomorrowRanges === null) {
-    lines.push('Завтра: графика ещё нет');
+    lines.push('📅 Завтра: графика ещё нет');
   } else if (a.tomorrowRanges.length > 0) {
-    lines.push(`Завтра: 🔴 без света ${fmtRanges(a.tomorrowRanges)}`);
+    lines.push('📅 Завтра');
+    lines.push(`🔴 без света ${fmtRanges(a.tomorrowRanges)}`);
   } else {
-    lines.push('Завтра: 🟢 отключений нет');
+    lines.push('📅 Завтра: 🟢 отключений нет');
   }
-  lines.push(
-    a.updated
-      ? `📌 обновляется автоматически · график Yasno от ${a.updated}`
-      : '📌 обновляется автоматически',
-  );
+  lines.push('');
+  lines.push(a.updated ? `Обновлено ${a.updated} · Yasno` : 'Обновляется автоматически');
   return lines.join('\n');
 }
 
@@ -442,45 +443,48 @@ export function statusTextHtml(a: {
   status: import('./format.js').NowStatus;
   queue: QueueId;
   label: string | null;
+  todayRanges: TimeRange[];
   tomorrowRanges: TimeRange[] | null;
   updated: string | null;
 }): string {
   const lines: string[] = [];
   if (a.status.kind === 'outage') {
-    lines.push(`<b>🔴 Света нет · до ${fromMinutes(a.status.untilMin)}</b>`);
+    lines.push(`🔴 <b>Света нет</b> · до ${fromMinutes(a.status.untilMin)}`);
   } else if (a.status.next) {
-    lines.push(`<b>🟢 Свет есть · отключат в ${fromMinutes(a.status.next.startMin)}</b>`);
+    lines.push(`🟢 <b>Свет есть</b> · отключат в ${fromMinutes(a.status.next.startMin)}`);
   } else {
-    lines.push('<b>🟢 Свет есть · до конца дня отключений нет</b>');
+    lines.push('🟢 <b>Свет есть</b> · до конца дня отключений нет');
   }
   lines.push('');
   lines.push(
     '<i>' +
       (a.label
-        ? `🏠 ${escHtml(labelDisplay(a.label, 'ru'))} · Очередь ${escHtml(a.queue)}`
-        : `🏠 Очередь ${escHtml(a.queue)}`) +
+        ? `${escHtml(labelDisplay(a.label, 'ru'))} · Очередь ${escHtml(a.queue)}`
+        : `Очередь ${escHtml(a.queue)}`) +
       '</i>',
   );
-  if (a.status.kind === 'power' && a.status.next) {
-    lines.push(
-      `🟢 Свет есть. Следующее отключение <b>${fromMinutes(a.status.next.startMin)}–${fromMinutes(a.status.next.endMin)}</b>`,
-    );
-  }
+  lines.push('');
+  lines.push('📅 <b>Сегодня</b>');
+  lines.push(
+    a.todayRanges.length > 0
+      ? `<blockquote>🔴 без света <b>${escHtml(fmtRanges(a.todayRanges))}</b></blockquote>`
+      : '<blockquote>🟢 отключений нет</blockquote>',
+  );
   lines.push('');
   if (a.tomorrowRanges === null) {
     lines.push('📅 <b>Завтра:</b> графика ещё нет');
   } else if (a.tomorrowRanges.length > 0) {
+    lines.push('📅 <b>Завтра</b>');
     lines.push(
-      `<blockquote>📅 <b>Завтра:</b> 🔴 без света <b>${escHtml(fmtRanges(a.tomorrowRanges))}</b></blockquote>`,
+      `<blockquote>🔴 без света <b>${escHtml(fmtRanges(a.tomorrowRanges))}</b></blockquote>`,
     );
   } else {
     lines.push('📅 <b>Завтра:</b> 🟢 отключений нет');
   }
+  lines.push('');
   lines.push(
     '<i>' +
-      (a.updated
-        ? `📌 обновляется автоматически · график Yasno от ${escHtml(a.updated)}`
-        : '📌 обновляется автоматически') +
+      (a.updated ? `Обновлено ${escHtml(a.updated)} · Yasno` : 'Обновляется автоматически') +
       '</i>',
   );
   return lines.join('\n');

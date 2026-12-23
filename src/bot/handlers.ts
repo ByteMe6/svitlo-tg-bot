@@ -11,7 +11,7 @@ import {
   type Bot,
   type Context,
 } from 'grammy';
-import { renderKyivDayImage } from '../notify/channel-image.js';
+import { renderKyivDayImage, renderKyivStatusCard } from '../notify/channel-image.js';
 import type { Pool } from 'pg';
 import type { Config } from '../config.js';
 import { fingerprintRanges, type QueueId, type DaySchedule } from '../model/types.js';
@@ -938,12 +938,14 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
   ): Promise<string> {
     const day = await schedules.today();
     const nowMin = toMinutes(hhmmKyiv());
-    const status = currentStatus(nowMin, day?.ranges[queue] ?? []);
+    const todayRanges = day?.ranges[queue] ?? [];
+    const status = currentStatus(nowMin, todayRanges);
     const tomorrow = await schedules.tomorrow();
     return getT(lang).statusTextHtml({
       status,
       queue,
       label,
+      todayRanges,
       tomorrowRanges: tomorrow ? tomorrow.ranges[queue] ?? [] : null,
       updated: schedules.updatedLabel(day),
     });
@@ -966,20 +968,21 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const subtitle = [
       formatDateHuman(date, lang),
       updated ? `${t.UPDATED_WORD} ${updated}` : null,
-      queueTitle(queue, [], lang),
-      label ? labelDisplay(label, lang) : null,
     ]
       .filter((x): x is string => !!x)
       .join(' · ');
-    const png = renderKyivDayImage({
+    const png = renderKyivStatusCard({
       title:
         lang === 'ru'
           ? 'График отключений на сегодня'
           : 'Графік відключень на сьогодні',
       subtitle,
-      ranges: { [queue]: ranges },
+      queue,
+      label: label ? labelDisplay(label, lang) : null,
+      ranges,
+      lang,
     });
-    const fp = `${queue}|${fingerprintRanges({ [queue]: ranges })}|${updated ?? ''}|${date}`;
+    const fp = `v2|${queue}|${fingerprintRanges({ [queue]: ranges })}|${updated ?? ''}|${date}`;
     return { png, fp };
   }
 
@@ -1429,14 +1432,31 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     if (kyivMode && settings.scheduleImage && dayForDate && ctx.chat) {
       const ranges: Partial<Record<string, { start: string; end: string }[]>> = {};
       for (const q of queues) ranges[q] = dayForDate.ranges[q] ?? [];
-      const png = renderKyivDayImage({
-        title:
-          (lang === 'ru' ? 'График отключений на ' : 'Графік відключень на ') +
-          (which === 'today' ? (lang === 'ru' ? 'сегодня' : 'сьогодні') : 'завтра'),
-        subtitle: formatDateHuman(dayForDate.date, lang) + (updated ? ` · ${t.UPDATED_WORD} ${updated}` : ''),
-        ranges,
-        nowHhmm: which === 'today' ? hhmmKyiv() : undefined,
-      });
+      const title =
+        (lang === 'ru' ? 'График отключений на ' : 'Графік відключень на ') +
+        (which === 'today' ? (lang === 'ru' ? 'сегодня' : 'сьогодні') : 'завтра');
+      const subtitle =
+        formatDateHuman(dayForDate.date, lang) + (updated ? ` · ${t.UPDATED_WORD} ${updated}` : '');
+      const rangeKeys = Object.keys(ranges);
+      const singleQueue = rangeKeys.length === 1 ? rangeKeys[0] : undefined;
+      const singleLabel = singleQueue
+        ? addresses.find((a) => a.queue === singleQueue)?.label ?? null
+        : null;
+      const png = singleQueue
+        ? renderKyivStatusCard({
+            title,
+            subtitle,
+            queue: singleQueue,
+            label: singleLabel ? labelDisplay(singleLabel, lang) : null,
+            ranges: ranges[singleQueue] ?? [],
+            lang,
+          })
+        : renderKyivDayImage({
+            title,
+            subtitle,
+            ranges,
+            nowHhmm: which === 'today' ? hhmmKyiv() : undefined,
+          });
       const file = new InputFile(png, `schedule-${date}.png`);
       // Ліміт caption у Telegram — 1024 символи; якщо текст довший, шлемо
       // картинку без підпису й повний текст окремим повідомленням.

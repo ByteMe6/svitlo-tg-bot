@@ -212,3 +212,217 @@ export function renderKyivDayImage(input: KyivDayImageInput): Buffer {
 
   return Buffer.from(canvas.toBuffer('image/png'));
 }
+
+// --- Картка статусу / графіка однієї черги ------------------------------------
+// Велика читабельна картинка для закріпленого статусу й екрана «Графік»
+// (замість вузької смуги 1200×286, де в чаті нічого не видно).
+
+export type KyivStatusCardInput = {
+  /** «Графік відключень на сьогодні» */
+  title: string;
+  /** «23 грудня · оновлено 21:30» */
+  subtitle: string;
+  /** Ключ черги: «4.1». */
+  queue: string;
+  /** Підпис адреси (може містити 🏠 — емодзі в картинці прибираємо). */
+  label: string | null;
+  /** Інтервали відключень черги на день. */
+  ranges: TimeRange[];
+  lang?: 'uk' | 'ru';
+};
+
+function pluralN(n: number, one: string, few: string, many: string, lang: 'uk' | 'ru'): string {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (lang === 'ru') {
+    if (m10 === 1 && m100 !== 11) return one;
+    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+    return many;
+  }
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
+
+function durationText(min: number, lang: 'uk' | 'ru'): string {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  if (lang === 'ru') {
+    const parts: string[] = [];
+    if (h > 0) parts.push(`${h} ч`);
+    if (m > 0) parts.push(`${m} мин`);
+    return parts.join(' ') || '0 мин';
+  }
+  const parts: string[] = [];
+  if (h > 0) parts.push(`${h} год`);
+  if (m > 0) parts.push(`${m} хв`);
+  return parts.join(' ') || '0 хв';
+}
+
+/** Картка-графік однієї черги (портретна, читабельна в Telegram). */
+export function renderKyivStatusCard(input: KyivStatusCardInput): Buffer {
+  const lang: 'uk' | 'ru' = input.lang ?? 'uk';
+  const W = 1080;
+  const PAD = 56;
+  const cardX = PAD;
+  const cardY = 176;
+  const cardW = W - PAD * 2;
+  const inner = 40;
+  const innerX = cardX + inner;
+  const barW = cardW - inner * 2;
+  const ranges = input.ranges;
+  const n = ranges.length;
+  const label = (input.label ?? '').replace(/^🏠\s*/u, '').trim();
+
+  // Висота: спершу порахуємо курсор, тоді малюємо.
+  let cursor = cardY + 40 + 48; // рядок «Черга + бейдж»
+  if (label) cursor += 40;
+  cursor += 28; // відступ до смуги
+  const barY = cursor;
+  cursor += 58 + 16;
+  const hoursBaseline = cursor + 26;
+  cursor += 32 + 34;
+  const listHeadBaseline = cursor + 26;
+  cursor += 32 + 16;
+  const listTop = cursor;
+  const rowH = 66;
+  const listH = n > 0 ? n * rowH : 70;
+  cursor += listH;
+  const cardH = cursor + 36 - cardY;
+  const height = cardY + cardH + 84;
+
+  const canvas = createCanvas(W, height);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, W, height);
+
+  // --- Заголовок ----------------------------------------------------------------
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = TEXT;
+  ctx.font = '700 48px NotoSansImgBold';
+  ctx.fillText(input.title, PAD, 88);
+  ctx.fillStyle = MUTED;
+  ctx.font = '400 28px NotoSansImg';
+  ctx.fillText(input.subtitle, PAD, 138);
+
+  // --- Картка -------------------------------------------------------------------
+  ctx.fillStyle = CARD;
+  ctx.beginPath();
+  ctx.roundRect(cardX, cardY, cardW, cardH, 32);
+  ctx.fill();
+
+  // Рядок черги + бейдж кількості відключень.
+  const queueText = `${lang === 'ru' ? 'Очередь' : 'Черга'} ${input.queue}`;
+  ctx.fillStyle = TEXT;
+  ctx.font = '700 44px NotoSansImgBold';
+  ctx.fillText(queueText, innerX, cardY + 40 + 42);
+
+  const badgeText =
+    n > 0
+      ? lang === 'ru'
+        ? `${n} ${pluralN(n, 'отключение', 'отключения', 'отключений', 'ru')}`
+        : `${n} ${pluralN(n, 'відключення', 'відключення', 'відключень', 'uk')}`
+      : lang === 'ru'
+        ? 'без отключений'
+        : 'без відключень';
+  ctx.font = '700 26px NotoSansImgBold';
+  const bw = ctx.measureText(badgeText).width + 40;
+  const bx = cardX + cardW - inner - bw;
+  const by = cardY + 40 + 42 - 38;
+  ctx.fillStyle = n > 0 ? 'rgba(255,90,90,0.16)' : 'rgba(61,220,132,0.16)';
+  ctx.beginPath();
+  ctx.roundRect(bx, by, bw, 48, 24);
+  ctx.fill();
+  ctx.fillStyle = n > 0 ? OUT : OK;
+  ctx.fillText(badgeText, bx + 20, by + 33);
+
+  if (label) {
+    ctx.fillStyle = MUTED;
+    ctx.font = '400 30px NotoSansImg';
+    ctx.fillText(label, innerX, cardY + 40 + 42 + 40);
+  }
+
+  // Смуга доби 00–24.
+  ctx.fillStyle = n > 0 ? BAR : BAR_OK;
+  ctx.beginPath();
+  ctx.roundRect(innerX, barY, barW, 58, 16);
+  ctx.fill();
+
+  for (const rg of ranges) {
+    const start = Math.max(0, Math.min(1440, toM(rg.start)));
+    const end = Math.max(0, Math.min(1440, toM(rg.end)));
+    if (end <= start) continue;
+    const x1 = innerX + (barW * start) / 1440;
+    const x2 = innerX + (barW * end) / 1440;
+    ctx.fillStyle = OUT;
+    ctx.beginPath();
+    ctx.roundRect(x1, barY + 4, Math.max(8, x2 - x1), 50, 12);
+    ctx.fill();
+  }
+
+  // Години під смугою.
+  ctx.fillStyle = MUTED;
+  ctx.font = '400 24px NotoSansImg';
+  ctx.textAlign = 'center';
+  for (let h = 0; h <= 24; h += 3) {
+    const x = innerX + (barW * h) / 24;
+    const txt = h === 24 ? '24' : String(h).padStart(2, '0');
+    const tx = Math.max(innerX + 14, Math.min(innerX + barW - 14, x));
+    ctx.fillText(txt, tx, hoursBaseline);
+  }
+  ctx.textAlign = 'left';
+
+  // Блок інтервалів.
+  ctx.fillStyle = MUTED;
+  ctx.font = '400 26px NotoSansImg';
+  ctx.fillText(
+    lang === 'ru' ? 'Отключения сегодня' : 'Відключення сьогодні',
+    innerX,
+    listHeadBaseline,
+  );
+
+  if (n > 0) {
+    ranges.forEach((rg, i) => {
+      const rowY = listTop + i * rowH;
+      const mid = rowY + rowH / 2;
+      ctx.fillStyle = OUT;
+      ctx.beginPath();
+      ctx.roundRect(innerX, mid - 8, 16, 16, 5);
+      ctx.fill();
+      ctx.fillStyle = TEXT;
+      ctx.font = '700 36px NotoSansImgBold';
+      ctx.fillText(`${rg.start} – ${rg.end}`, innerX + 34, mid + 13);
+      ctx.fillStyle = MUTED;
+      ctx.font = '400 26px NotoSansImg';
+      ctx.textAlign = 'right';
+      const mins = Math.max(0, toM(rg.end) - toM(rg.start));
+      ctx.fillText(durationText(mins, lang), innerX + barW, mid + 10);
+      ctx.textAlign = 'left';
+    });
+  } else {
+    const mid = listTop + 32;
+    ctx.fillStyle = OK;
+    ctx.beginPath();
+    ctx.roundRect(innerX, mid - 8, 16, 16, 5);
+    ctx.fill();
+    ctx.fillStyle = TEXT;
+    ctx.font = '700 34px NotoSansImgBold';
+    ctx.fillText(
+      lang === 'ru' ? 'Отключений нет — свет весь день' : 'Відключень немає — світло весь день',
+      innerX + 34,
+      mid + 12,
+    );
+  }
+
+  // --- Підвал -------------------------------------------------------------------
+  ctx.fillStyle = MUTED;
+  ctx.font = '400 24px NotoSansImg';
+  ctx.fillText(
+    lang === 'ru' ? 'Світло Київ · график Yasno' : 'Світло Київ · графік Yasno',
+    PAD,
+    height - 34,
+  );
+
+  return Buffer.from(canvas.toBuffer('image/png'));
+}

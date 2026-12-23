@@ -394,6 +394,8 @@ export type StatusArgs = {
   queue: QueueId;
   /** Назва адреси («Дім»); null — без адреси. */
   label: string | null;
+  /** Інтервали сьогодні (для повного графіка в статусі). */
+  todayRanges: TimeRange[];
   /** Інтервали завтра; null — графіка на завтра ще немає. */
   tomorrowRanges: TimeRange[] | null;
   /** 'HH:MM' оновлення графіка Yasno; null — невідомо. */
@@ -417,27 +419,27 @@ export function statusText(a: StatusArgs): string {
   lines.push('');
   lines.push(
     a.label
-      ? `🏠 ${labelDisplay(a.label)} · Черга ${a.queue}`
-      : `🏠 Черга ${a.queue}`,
+      ? `${labelDisplay(a.label)} · Черга ${a.queue}`
+      : `Черга ${a.queue}`,
   );
-  if (a.status.kind === 'power' && a.status.next) {
-    lines.push(
-      `🟢 Світло є. Наступне відключення ${fromMinutes(a.status.next.startMin)}–${fromMinutes(a.status.next.endMin)}`,
-    );
-  }
+  lines.push('');
+  lines.push('📅 Сьогодні');
+  lines.push(
+    a.todayRanges.length > 0
+      ? `🔴 без світла ${fmtRanges(a.todayRanges)}`
+      : '🟢 відключень немає',
+  );
   lines.push('');
   if (a.tomorrowRanges === null) {
-    lines.push('Завтра: графіка ще немає');
+    lines.push('📅 Завтра: графіка ще немає');
   } else if (a.tomorrowRanges.length > 0) {
-    lines.push(`Завтра: 🔴 без світла ${fmtRanges(a.tomorrowRanges)}`);
+    lines.push('📅 Завтра');
+    lines.push(`🔴 без світла ${fmtRanges(a.tomorrowRanges)}`);
   } else {
-    lines.push('Завтра: 🟢 відключень немає');
+    lines.push('📅 Завтра: 🟢 відключень немає');
   }
-  lines.push(
-    a.updated
-      ? `📌 оновлюється автоматично · графік Yasno від ${a.updated}`
-      : '📌 оновлюється автоматично',
-  );
+  lines.push('');
+  lines.push(a.updated ? `Оновлено ${a.updated} · Yasno` : 'Оновлюється автоматично');
   return lines.join('\n');
 }
 
@@ -445,40 +447,42 @@ export function statusText(a: StatusArgs): string {
 export function statusTextHtml(a: StatusArgs): string {
   const lines: string[] = [];
   if (a.status.kind === 'outage') {
-    lines.push(`<b>🔴 Немає світла · до ${fromMinutes(a.status.untilMin)}</b>`);
+    lines.push(`🔴 <b>Немає світла</b> · до ${fromMinutes(a.status.untilMin)}`);
   } else if (a.status.next) {
-    lines.push(`<b>🟢 Світло є · вимкнуть о ${fromMinutes(a.status.next.startMin)}</b>`);
+    lines.push(`🟢 <b>Світло є</b> · вимкнуть о ${fromMinutes(a.status.next.startMin)}`);
   } else {
-    lines.push('<b>🟢 Світло є · до кінця дня відключень немає</b>');
+    lines.push('🟢 <b>Світло є</b> · до кінця дня відключень немає');
   }
   lines.push('');
   lines.push(
     '<i>' +
       (a.label
-        ? `🏠 ${escHtml(labelDisplay(a.label))} · Черга ${escHtml(a.queue)}`
-        : `🏠 Черга ${escHtml(a.queue)}`) +
+        ? `${escHtml(labelDisplay(a.label))} · Черга ${escHtml(a.queue)}`
+        : `Черга ${escHtml(a.queue)}`) +
       '</i>',
   );
-  if (a.status.kind === 'power' && a.status.next) {
-    lines.push(
-      `🟢 Світло є. Наступне відключення <b>${fromMinutes(a.status.next.startMin)}–${fromMinutes(a.status.next.endMin)}</b>`,
-    );
-  }
+  lines.push('');
+  lines.push('📅 <b>Сьогодні</b>');
+  lines.push(
+    a.todayRanges.length > 0
+      ? `<blockquote>🔴 без світла <b>${escHtml(fmtRanges(a.todayRanges))}</b></blockquote>`
+      : '<blockquote>🟢 відключень немає</blockquote>',
+  );
   lines.push('');
   if (a.tomorrowRanges === null) {
     lines.push('📅 <b>Завтра:</b> графіка ще немає');
   } else if (a.tomorrowRanges.length > 0) {
+    lines.push('📅 <b>Завтра</b>');
     lines.push(
-      `<blockquote>📅 <b>Завтра:</b> 🔴 без світла <b>${escHtml(fmtRanges(a.tomorrowRanges))}</b></blockquote>`,
+      `<blockquote>🔴 без світла <b>${escHtml(fmtRanges(a.tomorrowRanges))}</b></blockquote>`,
     );
   } else {
     lines.push('📅 <b>Завтра:</b> 🟢 відключень немає');
   }
+  lines.push('');
   lines.push(
     '<i>' +
-      (a.updated
-        ? `📌 оновлюється автоматично · графік Yasno від ${escHtml(a.updated)}`
-        : '📌 оновлюється автоматично') +
+      (a.updated ? `Оновлено ${escHtml(a.updated)} · Yasno` : 'Оновлюється автоматично') +
       '</i>',
   );
   return lines.join('\n');

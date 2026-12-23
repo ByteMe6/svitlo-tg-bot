@@ -48,7 +48,7 @@ import {
 // Етап 7: каталог текстів обираємо за мовою користувача (users.lang).
 import * as T from '../bot/texts.js';
 import { getT } from '../bot/locale.js';
-import { renderKyivDayImage } from './channel-image.js';
+import { renderKyivDayImage, renderKyivStatusCard } from './channel-image.js';
 import type { Source } from '../sources/types.js';
 import type { RepairsCache } from '../sources/zoe-repairs.js';
 
@@ -762,10 +762,12 @@ export class Watcher {
         }
         if (!queue) continue;
         const label = await getChatState<string>(this.deps.pool, chatId, 'statusLabel');
+        const todayRanges = todayDay?.ranges[queue] ?? [];
         const text = getT(lang).statusTextHtml({
-          status: currentStatus(nowMin, todayDay?.ranges[queue] ?? []),
+          status: currentStatus(nowMin, todayRanges),
           queue,
           label,
+          todayRanges,
           tomorrowRanges: tomorrowDay ? tomorrowDay.ranges[queue] ?? [] : null,
           updated,
         });
@@ -776,7 +778,7 @@ export class Watcher {
           const ranges = todayDay?.ranges[queue] ?? [];
           // Фінгерпринт картинки: змінився графік → перемальовуємо, інакше
           // оновлюємо лише підпис (щоб не перезавантажувати PNG щохвилини).
-          const fp = `${queue}|${fingerprintRanges({ [queue]: ranges })}|${updated ?? ''}|${today}`;
+          const fp = `v2|${queue}|${fingerprintRanges({ [queue]: ranges })}|${updated ?? ''}|${today}`;
           const prevFp = await getChatState<string>(this.deps.pool, chatId, 'statusImageFp');
           const visible = text.replace(/<[^>]*>/g, '').length;
           const fits = visible <= 1024;
@@ -826,18 +828,19 @@ export class Watcher {
     const subtitle = [
       formatDateHuman(today, lang),
       updated ? `${t.UPDATED_WORD} ${updated}` : null,
-      queueTitle(queue, [], lang),
-      label ? labelDisplay(label, lang) : null,
     ]
       .filter((x): x is string => !!x)
       .join(' · ');
-    return renderKyivDayImage({
+    return renderKyivStatusCard({
       title:
         lang === 'ru'
           ? 'График отключений на сегодня'
           : 'Графік відключень на сьогодні',
       subtitle,
-      ranges: { [queue]: ranges },
+      queue,
+      label: label ? labelDisplay(label, lang) : null,
+      ranges,
+      lang,
     });
   }
 
