@@ -384,3 +384,43 @@ describe('formatKyivDayPost — HTML-форматування для канал�
     expect(visible).toBeLessThan(1024);
   });
 });
+
+describe('formatKyivDayCaption (photo+caption, ліміт 1024)', () => {
+  it('усі 60 груп + зміни вміщуються у видимий ліміт ≤1024', async () => {
+    const { formatKyivDayCaption } = await import('../src/notify/channel-post.js');
+    const ranges: Record<string, { start: string; end: string }[]> = {};
+    const scheds = [
+      '00:30-05:00,08:00-15:30,17:30-24:00',
+      '01:00-05:30,06:30-07:00,08:30-16:00,18:00-24:00',
+      '01:00-08:00,09:30-17:30,19:30-24:00',
+      '01:00-08:30,10:00-18:00,20:00-24:00',
+      '01:00-09:30,11:00-19:30,21:30-24:00',
+      '02:00-10:00,11:30-20:00,22:00-24:00',
+      '03:00-11:00,12:30-21:30,23:30-24:00',
+      '03:30-11:30,13:00-22:00',
+      '05:00-12:30,14:00-23:30',
+      '00:00-00:30,01:00-02:00,05:30-13:00,14:30-24:00',
+      '00:00-03:00,06:30-14:00,15:30-24:00',
+      '00:00-03:30,07:00-14:30,16:00-24:00',
+    ];
+    for (let b = 0; b < 12; b++) {
+      const rs = scheds[b]!.split(',').map((x) => {
+        const [start, end] = x.split('-');
+        return { start: start!, end: end! };
+      });
+      for (let k = 0; k < 5; k++) ranges[`${b + 1 + k * 12}.1`] = rs;
+    }
+    const cap = formatKyivDayCaption({
+      dateIso: '2026-12-23',
+      kind: 'today',
+      updatedAtHhmm: '06:46',
+      ranges,
+      changedGroups: ['1.1'],
+      changeLog: [{ time: '12:26', text: '1.1: додано ...; '.repeat(20) }],
+    });
+    const visible = cap.replace(/<[^>]*>/g, '').length;
+    expect(visible).toBeLessThanOrEqual(1024);
+    expect(cap).toContain('<blockquote>🔴 <b>1.1, 13.1, 25.1, 37.1, 49.1</b>');
+    expect(cap).toContain('Графік у цьому пості завжди актуальний.');
+  });
+});

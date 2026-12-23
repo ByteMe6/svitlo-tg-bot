@@ -193,6 +193,104 @@ function assemblePost(
   return out.join('\n');
 }
 
+
+
+/** Видима довжина HTML-рядка (без тегів) — як для ліміту caption 1024. */
+function visibleTextLen(s: string): number {
+  return s.replace(/<[^>]*>/g, '').length;
+}
+
+/**
+ * Компактний підпис до картинки-графіка (Photo+caption, ліміт Telegram 1024).
+ * Повний графік завжди є на самій картинці; у підписі — ті самі згруповані
+ * рядки в один рядок кожен, короткий футер і, якщо місце лишається, останні
+ * зміни. Гарантовано повертає видимий текст ≤ 1024 символів.
+ */
+export function formatKyivDayCaption(input: DayPostInput): string {
+  const {
+    dateIso,
+    kind,
+    updatedAtHhmm,
+    ranges,
+    changedGroups = [],
+    changeLog = [],
+    closed = false,
+  } = input;
+  const dateHuman = formatDateHuman(dateIso);
+  const head =
+    kind === 'today'
+      ? `⚡ <b>Графік на сьогодні, ${escPostHtml(dateHuman)}</b>`
+      : `☀️ <b>Графік на ${escPostHtml(dateHuman)}</b>`;
+  const title = updatedAtHhmm
+    ? `${head}\n<i>оновлено ${escPostHtml(updatedAtHhmm)}</i>`
+    : head;
+  const changed = new Set(changedGroups);
+  const blocks = groupIdenticalSchedules(ranges);
+  const scheduleLines = blocks.map((b) => {
+    const mark = b.groups.some((g) => changed.has(g)) ? ' ✏️' : '';
+    return `<blockquote>🔴 <b>${escPostHtml(b.groups.join(', '))}</b> · ${escPostHtml(
+      fmtRanges(b.ranges, false),
+    )}${mark}</blockquote>`;
+  });
+  const noPower = sortKyivGroups(
+    Object.keys(ranges).filter((k) => (ranges[k] ?? []).length === 0),
+  );
+  if (noPower.length > 0) {
+    scheduleLines.push(`🟢 <b>Без відключень:</b> ${escPostHtml(noPower.join(', '))}`);
+  }
+  if (blocks.length === 0 && noPower.length === 0) {
+    scheduleLines.push(`✅ <b>${escPostHtml(dateHuman)}:</b> відключень за графіком немає`);
+  }
+  const footer = closed
+    ? `<i>${escPostHtml(FOOTER_CLOSED)}</i>`
+    : '<i>Графік у цьому пості завжди актуальний.</i>';
+  const build = (lines: string[]): string => [title, '', ...lines, '', footer].join('\n');
+
+  // 1) Графік: якщо всі групи не влізають у 1024 — лишаємо скільки вміщається,
+  //    решта є на картинці (вона завжди прикріплена до поста).
+  const kept = [...scheduleLines];
+  let truncated = false;
+  while (kept.length > 1 && visibleTextLen(build(kept)) > 1024) {
+    kept.pop();
+    truncated = true;
+  }
+  while (kept.length === 1 && visibleTextLen(build(kept)) > 1024) {
+    // Екстремальний випадок (один рядок довший за весь caption) — не буває
+    // на практиці з 60 групами, але не даємо зламати ліміт.
+    break;
+  }
+  const body: string[] = [...kept];
+  if (truncated) body.push('<i>…решта груп — на картинці</i>');
+
+  // 2) Журнал змін — лише якщо лишилось місце.
+  if (!truncated && changeLog.length > 0) {
+    const header = '✏️ <b>Що змінювалось</b>';
+    const withHeader = [...body, '', header];
+    let used = visibleTextLen(build(withHeader));
+    if (used + 40 <= 1024) {
+      const logLines: string[] = [header];
+      for (const e of changeLog) {
+        const prefix = `<i>${escPostHtml(e.time)}</i> `;
+        const room = 1024 - used - visibleTextLen(prefix) - 1;
+        if (room < 10) break;
+        let raw = e.text;
+        if (raw.length > room) raw = raw.slice(0, Math.max(1, room - 1)) + '…';
+        const line = `${prefix}${escPostHtml(raw)}`;
+        const lineVisible = visibleTextLen(line);
+        if (used + lineVisible + 1 > 1024) break;
+        logLines.push(line);
+        used += lineVisible + 1;
+      }
+      if (logLines.length > 1) body.push('', ...logLines);
+    }
+  }
+
+  const text = build(body);
+  if (visibleTextLen(text) <= 1024) return text;
+  // Останній запобіжник: без журналу й без обрізаних рядків.
+  return build(kept).slice(0, 1024);
+}
+
 /**
  * Живий пост на день / вечірній пост на завтра (ТЗ §10.15.1, §10.15.5,
  * київська адаптація). Рядки: згруповані однакові розклади, ✏️ на змінах,

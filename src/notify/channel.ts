@@ -19,7 +19,7 @@ import { logger } from '../logger.js';
 import { getAppState, setAppState } from '../storage/notifications.js';
 import { loadDaySchedule, loadHistoryDays } from '../storage/schedules.js';
 import {
-  formatKyivDayPost,
+  formatKyivDayCaption,
   formatWeeklySummary,
   formatChangeLogText,
   computeWeeklyStats,
@@ -31,19 +31,10 @@ import {
 import { renderKyivDayImage } from './channel-image.js';
 
 /** Версія формату тексту поста: зміна → примусове перередагування наявного поста. */
-const POST_TEXT_VERSION = 't3';
+const POST_TEXT_VERSION = 't4';
 const postFp = (r: Record<string, unknown>): string =>
   `${POST_TEXT_VERSION}|${fingerprintRanges(r as never)}`;
 
-/** Довжина видимого тексту поста без HTML-тегів (ліміт caption — 1024). */
-function visibleLen(s: string): number {
-  return s
-    .replace(/<[^>]*>/g, '')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .length;
-}
 import { formatDateHuman } from '../bot/format.js';
 
 /** Стан поста дня/завтра в app_state. */
@@ -135,9 +126,6 @@ export class KyivChannelPublisher {
     const state = await getAppState<DayPostState>(this.deps.pool, key);
     if (state) {
       await this.refreshPost(key, state, today, 'today', false);
-      if (!state.combined) {
-        await this.syncImage(key, state, today, 'today', state.ranges, state.updatedAtHhmm);
-      }
       // Якщо учорашній пін зник/змінився — закріплюємо живий пост знову.
       const cur = await getAppState<DayPostState>(this.deps.pool, key);
       const pinned = await getAppState<number>(this.deps.pool, 'channel:pinned');
@@ -154,25 +142,27 @@ export class KyivChannelPublisher {
       const ranges = day?.ranges ?? tmState.ranges;
       const updatedAtHhmm = day?.updatedAt ?? tmState.updatedAtHhmm;
       const fp = postFp(ranges);
-      const text = formatKyivDayPost({
+      const text = formatKyivDayCaption({
         dateIso: today,
         kind: 'today',
         updatedAtHhmm,
         ranges,
         changeLog: tmState.changeLog,
         changedGroups: diffKyivSchedules(tmState.ranges, ranges).map((d) => d.group),
-        botUsername: this.deps.botUsername,
-      html: true,
       });
-      try {
-        if (tmState.combined) {
-          await this.editCombinedPost(tmState.msgId, text, today, ranges, updatedAtHhmm, 'today');
-        } else {
-          await this.deps.bot.api.editMessageText(this.deps.channelId, tmState.msgId, text, {
-            reply_markup: this.keyboard(),
-            parse_mode: 'HTML',
-          });
+      if (tmState.combined !== true) {
+        await this.deps.bot.api.deleteMessage(this.deps.channelId, tmState.msgId).catch(() => undefined);
+        if (tmState.imgMsgId) {
+          await this.deps.bot.api
+            .deleteMessage(this.deps.channelId, tmState.imgMsgId)
+            .catch(() => undefined);
         }
+        await setAppState(this.deps.pool, tmKey, null);
+        await this.createPost(key, today, 'today', ranges, updatedAtHhmm, text);
+        return;
+      }
+      try {
+        await this.editCombinedPost(tmState.msgId, text, today, ranges, updatedAtHhmm, 'today');
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (/message to edit not found|chat not found|message id not found/i.test(msg)) {
@@ -186,42 +176,25 @@ export class KyivChannelPublisher {
       await this.closePreviousDay(today);
       await this.pinFresh(tmState.msgId);
       await setAppState(this.deps.pool, key, {
-        imgMsgId: tmState.imgMsgId,
-        imgFp: tmState.combined
-          ? `v2|${fingerprintRanges(ranges)}|${updatedAtHhmm ?? ''}|today`
-          : tmState.imgFp,
         msgId: tmState.msgId,
         fingerprint: fp,
         ranges,
         updatedAtHhmm,
         changeLog: tmState.changeLog,
         createdAt: tmState.createdAt,
-        ...(tmState.combined ? { combined: true } : {}),
+        combined: true,
       } satisfies DayPostState);
       await setAppState(this.deps.pool, tmKey, null);
-      // Картка «на завтра» тепер «на сьогодні» — перемальовуємо тим самим постом.
-      if (!tmState.combined) {
-        await this.syncImage(
-          key,
-          (await getAppState<DayPostState>(this.deps.pool, key)) ?? tmState,
-          today,
-          'today',
-          ranges,
-          updatedAtHhmm,
-        );
-      }
       logger.info({ date: today }, 'вечірній пост promoted у живий');
       return;
     }
 
     if (!day) return; // графіка на сьогодні ще немає — пост не створюємо
-    const text = formatKyivDayPost({
+    const text = formatKyivDayCaption({
       dateIso: today,
       kind: 'today',
       updatedAtHhmm: day.updatedAt,
       ranges: day.ranges,
-      botUsername: this.deps.botUsername,
-    html: true,
     });
     await this.createPost(key, today, 'today', day.ranges, day.updatedAt, text);
   }
@@ -237,18 +210,13 @@ export class KyivChannelPublisher {
     const state = await getAppState<DayPostState>(this.deps.pool, key);
     if (state) {
       await this.refreshPost(key, state, tomorrow, 'tomorrow', false);
-      if (!state.combined) {
-        await this.syncImage(key, state, tomorrow, 'tomorrow', state.ranges, state.updatedAtHhmm);
-      }
       return;
     }
-    const text = formatKyivDayPost({
+    const text = formatKyivDayCaption({
       dateIso: tomorrow,
       kind: 'tomorrow',
       updatedAtHhmm: day.updatedAt,
       ranges: day.ranges,
-      botUsername: this.deps.botUsername,
-    html: true,
     });
     await this.createPost(key, tomorrow, 'tomorrow', day.ranges, day.updatedAt, text);
   }
@@ -266,18 +234,25 @@ export class KyivChannelPublisher {
     // новий створиться наступним тіком.
     const age = Date.now() - Date.parse(state.createdAt);
     if (age > POST_MAX_AGE_MS) {
-      const closeText = formatKyivDayPost({
+      const closeText = formatKyivDayCaption({
         dateIso,
         kind,
         updatedAtHhmm: state.updatedAtHhmm,
         ranges: state.ranges,
         changeLog: state.changeLog,
         closed: true,
-        botUsername: this.deps.botUsername,
-      html: true,
       });
       try {
-        await this.deps.bot.api.editMessageText(this.deps.channelId, state.msgId, closeText, { parse_mode: 'HTML' });
+        if (state.combined) {
+          await this.deps.bot.api.editMessageCaption(this.deps.channelId, state.msgId, {
+            caption: closeText,
+            parse_mode: 'HTML',
+          });
+        } else {
+          await this.deps.bot.api.editMessageText(this.deps.channelId, state.msgId, closeText, {
+            parse_mode: 'HTML',
+          });
+        }
       } catch {
         // Не вдалося закрити — не критично, стан все одно чистимо.
       }
@@ -290,7 +265,7 @@ export class KyivChannelPublisher {
     const fp = postFp(day.ranges);
     // Старі пости (текст + окрема картинка) один раз перезапускаємо як
     // одне повідомлення photo+caption.
-    if (state.combined === undefined) {
+    if (state.combined !== true) {
       await this.migrateToCombined(key, state, dateIso, kind);
       return;
     }
@@ -300,7 +275,7 @@ export class KyivChannelPublisher {
     const changeText = formatChangeLogText(diff);
     const changeLog = pushChangeLog(state.changeLog, hhmmKyiv(), changeText);
     const changedGroups = [...new Set(diff.map((d) => d.group))];
-    const text = formatKyivDayPost({
+    const text = formatKyivDayCaption({
       dateIso,
       kind,
       updatedAtHhmm: day.updatedAt,
@@ -308,21 +283,10 @@ export class KyivChannelPublisher {
       changedGroups,
       changeLog,
       closed,
-      botUsername: this.deps.botUsername,
-    html: true,
     });
     try {
-      if (state.combined === true) {
-        // Суміщений пост: усе в одному повідомленні; довгий текст (>1024)
-        // не вміщується в caption — переходимо на пару текст+картинка.
-        if (visibleLen(text) > 1024) {
-          await this.migrateToLegacy(key, state, dateIso, kind, day.ranges, day.updatedAt, changeLog, fp);
-          return;
-        }
-        await this.editCombinedPost(state.msgId, text, dateIso, day.ranges, day.updatedAt, kind);
-      } else {
-        await this.deps.bot.api.editMessageText(this.deps.channelId, state.msgId, text, { parse_mode: 'HTML' });
-      }
+      // Завжди одне повідомлення: картинка + компактний підпис ≤1024.
+      await this.editCombinedPost(state.msgId, text, dateIso, day.ranges, day.updatedAt, kind);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       // «message is not modified» (400) — ігнор, але стан оновлюємо (§10.15.7).
@@ -339,9 +303,6 @@ export class KyivChannelPublisher {
       return;
     }
     await this.saveState(key, state.msgId, fp, day.ranges, day.updatedAt, changeLog);
-    if (!state.combined) {
-      await this.syncImage(key, state, dateIso, kind, day.ranges, day.updatedAt);
-    }
     if (changeText) await this.bumpChangeCounter(dateIso);
   }
 
@@ -353,48 +314,33 @@ export class KyivChannelPublisher {
     kind: 'today' | 'tomorrow',
     ranges: GroupSchedules,
     updatedAtHhmm: string | null,
-    text: string,
+    caption: string,
   ): Promise<void> {
     try {
-      // Рішення замовника: текст і картинка — разом, одним повідомленням
-      // (photo з caption), коли текст вміщується в ліміт 1024.
-      const combined = visibleLen(text) <= 1024;
-      let msgId: number;
-      if (combined) {
-        const png = this.renderPostImage(kind, dateIso, updatedAtHhmm, ranges);
-        const m = await this.deps.bot.api.sendPhoto(
-          this.deps.channelId,
-          new InputFile(png, 'schedule.png'),
-          { caption: text, reply_markup: this.keyboard(), parse_mode: 'HTML' },
-        );
-        msgId = m.message_id;
-      } else {
-        const m = await this.deps.bot.api.sendMessage(this.deps.channelId, text, {
-          reply_markup: this.keyboard(),
-          parse_mode: 'HTML',
-        });
-        msgId = m.message_id;
-      }
-      const msg = { message_id: msgId };
+      // Завжди одне повідомлення: картинка-графік + компактний підпис.
+      const png = this.renderPostImage(kind, dateIso, updatedAtHhmm, ranges);
+      const m = await this.deps.bot.api.sendPhoto(
+        this.deps.channelId,
+        new InputFile(png, 'schedule.png'),
+        { caption, reply_markup: this.keyboard(), parse_mode: 'HTML' },
+      );
+      const msgId = m.message_id;
       await setAppState(
         this.deps.pool,
         key,
         {
-          msgId: msg.message_id,
+          msgId,
           fingerprint: postFp(ranges),
           ranges,
           updatedAtHhmm,
           changeLog: [],
           createdAt: new Date().toISOString(),
-          combined,
-          ...(combined
-            ? { imgFp: `v2|${fingerprintRanges(ranges)}|${updatedAtHhmm ?? ''}|${kind}` }
-            : {}),
+          combined: true,
         } satisfies DayPostState,
       );
       if (kind === 'today') {
         await this.closePreviousDay(dateIso);
-        await this.pinFresh(msg.message_id);
+        await this.pinFresh(msgId);
       }
       logger.info({ date: dateIso, kind }, 'пост каналу опубліковано');
     } catch (err) {
@@ -409,24 +355,24 @@ export class KyivChannelPublisher {
     const prevKey = `channel:day:${prevDate}`;
     const prev = await getAppState<DayPostState>(this.deps.pool, prevKey);
     if (!prev) return;
-    const text = formatKyivDayPost({
+    const text = formatKyivDayCaption({
       dateIso: prevDate,
       kind: 'today',
       updatedAtHhmm: prev.updatedAtHhmm,
       ranges: prev.ranges,
       changeLog: prev.changeLog,
       closed: true,
-      botUsername: this.deps.botUsername,
-    html: true,
     });
     try {
       if (prev.combined) {
         await this.deps.bot.api.editMessageCaption(this.deps.channelId, prev.msgId, {
-          caption: visibleLen(text) <= 1024 ? text : text.slice(0, 1021) + '…',
+          caption: text,
           parse_mode: 'HTML',
         });
       } else {
-        await this.deps.bot.api.editMessageText(this.deps.channelId, prev.msgId, text, { parse_mode: 'HTML' });
+        await this.deps.bot.api.editMessageText(this.deps.channelId, prev.msgId, text, {
+          parse_mode: 'HTML',
+        });
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -499,52 +445,6 @@ export class KyivChannelPublisher {
   }
 
   // --- Допоміжне ------------------------------------------------------------------------
-
-  /**
-   * Картинка-графік під постом (рішення №4, п. 4.5): немає — надсилаємо;
-   * дані змінились — перемальовуємо тим самим повідомленням.
-   */
-  private async syncImage(
-    key: string,
-    state: DayPostState,
-    dateIso: string,
-    kind: 'today' | 'tomorrow',
-    ranges: GroupSchedules,
-    updatedAtHhmm: string | null,
-  ): Promise<void> {
-    const imgFp = `v2|${fingerprintRanges(ranges)}|${updatedAtHhmm ?? ''}|${kind}`;
-    if (state.imgMsgId && state.imgFp === imgFp) return;
-    const png = renderKyivDayImage({
-      title: kind === 'today' ? 'Графік відключень на сьогодні' : 'Графік відключень на завтра',
-      subtitle: formatDateHuman(dateIso) + (updatedAtHhmm ? ` · оновлено ${updatedAtHhmm}` : ''),
-      ranges,
-    });
-    try {
-      const file = new InputFile(png, 'schedule.png');
-      if (state.imgMsgId) {
-        await this.deps.bot.api.editMessageMedia(this.deps.channelId, state.imgMsgId, {
-          type: 'photo',
-          media: file,
-        });
-      } else {
-        const m = await this.deps.bot.api.sendPhoto(this.deps.channelId, file, {
-          disable_notification: true,
-        });
-        state.imgMsgId = m.message_id;
-      }
-      const cur = await getAppState<DayPostState>(this.deps.pool, key);
-      if (cur) await setAppState(this.deps.pool, key, { ...cur, imgMsgId: state.imgMsgId, imgFp });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (state.imgMsgId && /message to edit not found|message id not found/i.test(msg)) {
-        // Картинку видалив адмін — наступний тік надішле нову.
-        const cur = await getAppState<DayPostState>(this.deps.pool, key);
-        if (cur) await setAppState(this.deps.pool, key, { ...cur, imgMsgId: undefined, imgFp: undefined });
-        return;
-      }
-      logger.warn({ err: msg }, 'картинка графіка: не вдалося оновити');
-    }
-  }
 
   /** Видалити картинку закритого поста (вона більше не оновлюється). */
   private async dropImage(state: DayPostState): Promise<void> {
@@ -620,21 +520,13 @@ export class KyivChannelPublisher {
   ): Promise<void> {
     const day = await loadDaySchedule(this.deps.pool, dateIso);
     if (!day) return;
-    const text = formatKyivDayPost({
+    const text = formatKyivDayCaption({
       dateIso,
       kind,
       updatedAtHhmm: day.updatedAt,
       ranges: day.ranges,
       changeLog: state.changeLog,
-      botUsername: this.deps.botUsername,
-    html: true,
     });
-    if (visibleLen(text) > 1024) {
-      // Довгий текст — лишаємо пару текст+картинка назавжди.
-      const cur = await getAppState<DayPostState>(this.deps.pool, key);
-      if (cur) await setAppState(this.deps.pool, key, { ...cur, combined: false });
-      return;
-    }
     await this.deps.bot.api.deleteMessage(this.deps.channelId, state.msgId).catch(() => undefined);
     if (state.imgMsgId) {
       await this.deps.bot.api
@@ -643,45 +535,6 @@ export class KyivChannelPublisher {
     }
     await setAppState(this.deps.pool, key, null);
     await this.createPost(key, dateIso, kind, day.ranges, day.updatedAt, text);
-  }
-
-  /** Перехід суміщеного поста на пару текст+картинка (коли caption >1024). */
-  private async migrateToLegacy(
-    key: string,
-    state: DayPostState,
-    dateIso: string,
-    kind: 'today' | 'tomorrow',
-    ranges: GroupSchedules,
-    updatedAtHhmm: string | null,
-    changeLog: ChangeLogEntry[],
-    fp: string,
-  ): Promise<void> {
-    await this.deps.bot.api.deleteMessage(this.deps.channelId, state.msgId).catch(() => undefined);
-    const text = formatKyivDayPost({
-      dateIso,
-      kind,
-      updatedAtHhmm,
-      ranges,
-      changeLog,
-      botUsername: this.deps.botUsername,
-    html: true,
-    });
-    const m = await this.deps.bot.api.sendMessage(this.deps.channelId, text, {
-      reply_markup: this.keyboard(),
-      parse_mode: 'HTML',
-    });
-    await setAppState(this.deps.pool, key, {
-      msgId: m.message_id,
-      fingerprint: fp,
-      ranges,
-      updatedAtHhmm,
-      changeLog,
-      createdAt: state.createdAt,
-      combined: false,
-    } satisfies DayPostState);
-    if (kind === 'today') await this.pinFresh(m.message_id);
-    const saved = await getAppState<DayPostState>(this.deps.pool, key);
-    if (saved) await this.syncImage(key, saved, dateIso, kind, ranges, updatedAtHhmm);
   }
 
   /** Лічильник змін графіка на дату — для «змін за тиждень» у підсумку. */
