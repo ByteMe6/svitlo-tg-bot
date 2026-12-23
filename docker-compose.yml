@@ -57,6 +57,22 @@ services:
       # Тільки локально; публічний доступ — через тунель (light.samedy.xyz) або проксі.
       - "127.0.0.1:3001:3001"
 
+  # Userspace WireGuard (wireproxy): SOCKS5 только на docker-шлюзе 172.18.0.1.
+  # Через него идут запросы к app.yasno.ua (карта/адреса/графік) из бота и
+  # скрипта киевской карты; остальной трафик сервера — напрямую.
+  wireproxy:
+    image: alpine:3.20
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun
+    volumes:
+      - ${HOME}/.config/svitlo/wireproxy/wireproxy:/usr/local/bin/wireproxy:ro
+      - ${HOME}/.config/svitlo/wireproxy/wp.conf:/etc/wireproxy/wp.conf:ro
+    command: ["/usr/local/bin/wireproxy", "-c", "/etc/wireproxy/wp.conf", "-s"]
+
   # Cloudflare Tunnel: svitlo.samedy.xyz → http://127.0.0.1:3000 без прокидання
   # портів на роутері (80/443 там зайняті іншою машиною; IP хоста — динамічний).
   # network_mode: host — тунель лише виходить у мережу, портів не слухає.

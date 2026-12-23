@@ -491,6 +491,12 @@ async function stats(pool: Pool): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  // Підхоплюємо .env (напр. KYIV_PROXY_URL — карта/адреси через WireGuard).
+  try {
+    process.loadEnvFile('.env');
+  } catch {
+    /* .env може бути відсутній (CI/тести) */
+  }
   const args = process.argv.slice(2);
   const doOsm = args.includes('--osm');
   const fileIdx = args.indexOf('--osm-file');

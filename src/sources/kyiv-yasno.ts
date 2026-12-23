@@ -23,6 +23,7 @@
 // тонкі. Слоти графіка: minutes від півночі, type 'Definite' = відключення,
 // 'NotPlanned' = світло; status дня: 'ScheduleApplies' | 'WaitingForSchedule'.
 
+import { fetch as undiciFetch, Socks5ProxyAgent } from 'undici';
 import type { DaySchedule, TimeRange } from '../model/types.js';
 import { logger } from '../logger.js';
 import { BROWSER_USER_AGENT } from './http.js';
@@ -224,6 +225,31 @@ export type KyivFetchOpts = { timeoutMs: number };
 const DIRECT_COOLDOWN_MS = 5 * 60 * 1000;
 let directBlockedUntil = 0;
 
+/** SOCKS5-проксі через WireGuard (env KYIV_PROXY_URL), один агент на процес. */
+let proxyAgent: Socks5ProxyAgent | null = null;
+let proxyAgentUrl = '';
+function getProxyAgent(url: string): Socks5ProxyAgent {
+  if (!proxyAgent || proxyAgentUrl !== url) {
+    proxyAgent = new Socks5ProxyAgent(url);
+    proxyAgentUrl = url;
+  }
+  return proxyAgent;
+}
+
+/** Запит JSON через SOCKS5 (map/адреси йдуть лише через VPN, без прямого IP). */
+async function getJsonViaProxy(url: string, proxyUrl: string, timeoutMs: number): Promise<unknown> {
+  const res = await undiciFetch(url, {
+    headers: {
+      'User-Agent': BROWSER_USER_AGENT,
+      Accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(timeoutMs),
+    dispatcher: getProxyAgent(proxyUrl),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText} для ${url}`);
+  return await res.json();
+}
+
 /** JSON через публічний reader r.jina.ai: інший вихідний IP, обхід IP-бану Incapsula. */
 async function getJsonViaReader(url: string, timeoutMs: number): Promise<unknown> {
   const res = await fetch(`https://r.jina.ai/${url}`, {
@@ -247,6 +273,17 @@ async function getJsonViaReader(url: string, timeoutMs: number): Promise<unknown
 }
 
 async function getJson(url: string, opts: KyivFetchOpts): Promise<unknown> {
+  // Якщо задано KYIV_PROXY_URL (WireGuard/SOCKS5) — увесь трафік до Yasno
+  // (карта, пошук адрес, графік) іде лише через нього, без прямого IP.
+  const proxyUrl = process.env.KYIV_PROXY_URL?.trim();
+  if (proxyUrl) {
+    try {
+      return await getJsonViaProxy(url, proxyUrl, opts.timeoutMs);
+    } catch (err) {
+      logger.warn({ err: String(err), url }, 'Yasno через VPN недоступний — пробуємо reader');
+      return await getJsonViaReader(url, opts.timeoutMs);
+    }
+  }
   // Прямий запит; після 403/мережевої помилки — cooldown, щоб не бити
   // заблокований IP на кожному запиті, і одразу резервний шлях через reader.
   if (Date.now() < directBlockedUntil) {
