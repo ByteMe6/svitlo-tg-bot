@@ -114,16 +114,19 @@ def pick_house(items, osm_house: str):
         score = 0
         if n == target:
             score = 100
-        elif re.sub(r"[ввод\s].*$", "", n) == target:
-            score = 60
-        elif n.startswith(target) and not (
-            len(n) > len(target) and n[len(target)].isdigit()
-        ):
-            score = 40
-        elif target.startswith(n) and not (
-            len(target) > len(n) and target[len(n)].isdigit()
-        ):
-            score = 40
+        else:
+            stripped = re.sub(r"[ввод\s].*$", "", n)
+            if stripped == target or stripped.replace("/", "") == target.replace("/", ""):
+                score = 60
+        if score == 0:
+            if n.startswith(target) and not (
+                len(n) > len(target) and n[len(target)].isdigit()
+            ):
+                score = 40
+            elif target.startswith(n) and not (
+                len(target) > len(n) and target[len(n)].isdigit()
+            ):
+                score = 40
         if score and (best is None or score > best[2]):
             best = (it, n, score)
     return best[0] if best else None
