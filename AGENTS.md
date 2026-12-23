@@ -66,6 +66,14 @@ npm run build                         # production-збірка
 - **Чистка сервера:** `oracle-cloud-agent`/`snapd` видалені (жерли CPU),
   зайві сервіси (`ModemManager`, `rpcbind`, `iscsid`, `udisks2`,
   `unattended-upgrades`) вимкнені. Не встановлювати snap-зайві речі.
+- **Firewall на сервері:** `iptables` (netfilter-persistent) ріже INPUT, крім
+  22/lo/icmp. Тому в контейнерів немає доступу до host-сервісів на шлюзі
+  (`172.18.0.1`), зокрема до `wireproxy` SOCKS5. Дозволено окремим правилом:
+  `-A INPUT -s 172.18.0.0/16 -d 172.18.0.1/32 -p tcp --dport 25344 -j ACCEPT`
+  (збережено в `/etc/iptables/rules.v4` через `netfilter-persistent save`).
+  Якщо після перестворення docker-мережі бот не може достукатись до
+  `wireproxy` (`EHOSTUNREACH 172.18.0.1:25344`) — перевір це правило і
+  підмережу `docker network inspect svitlo-zp-bot_default`.
 - Міграції (`src/storage/db.ts`) застосовуються автоматично при старті бота.
 - Логи: `ssh ubuntu@82.70.48.7 'docker logs svitlo-zp-bot-bot-1 --tail 50'`.
 - Health: `http://127.0.0.1:3000/healthz` (бот), `127.0.0.1:3001/healthz`
