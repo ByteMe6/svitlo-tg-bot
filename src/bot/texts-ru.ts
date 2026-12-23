@@ -935,44 +935,65 @@ export function scheduleChangeText(opts: {
   addedHhmmRange: string;
   nowWithoutLight: string;
 }): string {
-  const t = opts.queueTitle;
-  const u = opts.updatedHhmm;
+  const t = escHtml(opts.queueTitle);
+  const u = escHtml(opts.updatedHhmm);
+  const removed = escHtml(opts.removedHhmmRange);
+  const added = escHtml(opts.addedHhmmRange);
+  const now = escHtml(opts.nowWithoutLight);
+  const sub = `<i>${t} · обновлено ${u}</i>`;
+  const quote = (label: string, body: string): string[] =>
+    body ? [`${label}`, `<blockquote>${body}</blockquote>`] : [];
   switch (opts.variant) {
-    case 'removed':
-      return `✅ График изменился — отключение отменили
-
-${t} · обновлено ${u}
-
-✅ Отменили: ${opts.removedHhmmRange}
-
-Теперь без света: ${opts.nowWithoutLight}`;
-    case 'added':
-      return `🔴 График изменился — добавили отключение
-
-${t} · обновлено ${u}
-
-🔴 Добавили: ${opts.addedHhmmRange}
-
-Теперь без света: ${opts.nowWithoutLight}`;
+    case 'removed': {
+      const lines = [
+        '✅ <b>График изменился — отключение отменили</b>',
+        '',
+        sub,
+        '',
+        ...quote('✅ <b>Отменили</b>', removed),
+      ];
+      if (now) lines.push('', ...quote('🔴 <b>Теперь без света</b>', now));
+      return lines.join('\n');
+    }
+    case 'added': {
+      const lines = [
+        '🔴 <b>График изменился — добавили отключение</b>',
+        '',
+        sub,
+        '',
+        ...quote('🔴 <b>Добавили</b>', added),
+      ];
+      if (now) lines.push('', ...quote('🔴 <b>Теперь без света</b>', now));
+      return lines.join('\n');
+    }
     case 'tomorrow':
-      return `📆 Появился график на завтра
-
-${t} · обновлено ${u}
-🔴 без света ${opts.addedHhmmRange}`;
+      return [
+        '📆 <b>Появился график на завтра</b>',
+        '',
+        sub,
+        '',
+        ...quote('🔴 <b>без света</b>', added),
+      ].join('\n');
     case 'cancelled':
-      return `✅ Отключение на сегодня отменили
-
-${t} · обновлено ${u}
-По графику Yasno сегодня отключений больше нет.`;
-    default:
-      return `🔔 График изменился
-
-${t} · обновлено ${u}
-
-✅ Отменили: ${opts.removedHhmmRange}
-🔴 Добавили: ${opts.addedHhmmRange}
-
-Теперь без света: ${opts.nowWithoutLight}`;
+      return [
+        '✅ <b>Отключение на сегодня отменили</b>',
+        '',
+        sub,
+        '',
+        'По графику Yasno сегодня отключений больше нет.',
+      ].join('\n');
+    default: {
+      const lines = [
+        '🔔 <b>График изменился</b>',
+        '',
+        sub,
+        '',
+        ...quote('✅ <b>Отменили</b>', removed),
+      ];
+      if (added) lines.push('', ...quote('🔴 <b>Добавили</b>', added));
+      if (now) lines.push('', ...quote('🔴 <b>Теперь без света</b>', now));
+      return lines.join('\n');
+    }
   }
 }
 

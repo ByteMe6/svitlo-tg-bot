@@ -70,31 +70,31 @@ describe('scheduleChangeText (§10.1)', () => {
 
   it('variant removed', () => {
     const t = scheduleChangeText({ ...base, variant: 'removed' });
-    expect(t).toContain('✅ Графік змінився — відключення скасували');
-    expect(t).toContain('Скасували: 14:00–18:00');
+    expect(t).toContain('✅ <b>Графік змінився — відключення скасували</b>');
+    expect(t).toContain('<blockquote>14:00–18:00</blockquote>');
   });
 
   it('variant added', () => {
     const t = scheduleChangeText({ ...base, variant: 'added' });
-    expect(t).toContain('🔴 Графік змінився — додали відключення');
-    expect(t).toContain('Додали: 20:00–23:00');
+    expect(t).toContain('🔴 <b>Графік змінився — додали відключення</b>');
+    expect(t).toContain('<blockquote>20:00–23:00</blockquote>');
   });
 
   it('variant tomorrow', () => {
     const t = scheduleChangeText({ ...base, variant: 'tomorrow' });
-    expect(t).toContain("📆 З'явився графік на завтра");
+    expect(t).toContain("📆 <b>З'явився графік на завтра</b>");
   });
 
   it('variant cancelled', () => {
     const t = scheduleChangeText({ ...base, variant: 'cancelled' });
-    expect(t).toContain('✅ Відключення на сьогодні скасували');
+    expect(t).toContain('✅ <b>Відключення на сьогодні скасували</b>');
   });
 
   it('variant main', () => {
     const t = scheduleChangeText({ ...base, variant: 'main' });
-    expect(t).toContain('🔔 Графік змінився');
-    expect(t).toContain('Скасували: 14:00–18:00');
-    expect(t).toContain('Додали: 20:00–23:00');
+    expect(t).toContain('🔔 <b>Графік змінився</b>');
+    expect(t).toContain('<blockquote>14:00–18:00</blockquote>');
+    expect(t).toContain('<blockquote>20:00–23:00</blockquote>');
   });
 });
 

@@ -334,6 +334,7 @@ export class Watcher {
           : undefined;
         try {
           const sent = await this.deps.bot.api.sendMessage(target.id, text, {
+            parse_mode: 'HTML',
             ...(silent ? { disable_notification: true } : {}),
             ...(kb ? { reply_markup: kb } : {}),
           });
@@ -457,7 +458,7 @@ export class Watcher {
         });
         if (!text) continue;
         try {
-          await this.deps.bot.api.sendMessage(chatId, text);
+          await this.deps.bot.api.sendMessage(chatId, text, { parse_mode: 'HTML' });
           await markSent(this.deps.pool, chatId, 'schedule_change', day.date, queue, rangeKey, 0);
         } catch (err) {
           await this.handleSendError(chatId, err);
