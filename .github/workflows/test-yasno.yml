@@ -1,0 +1,11 @@
+name: test-yasno
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe Yasno API from GitHub runner IP
+        run: |
+          echo "IP: $(curl -s https://api.ipify.org)"
+          curl -s -m 20 -o /tmp/r.json -w "status=%{http_code}\n" "https://app.yasno.ua/api/blackout-service/public/shutdowns/addresses/v2/streets?regionId=25&dsoId=902&query=%D0%A5%D1%80%D0%B5%D1%89%D0%B0%D1%82%D0%B8%D0%BA"
+          head -c 300 /tmp/r.json; echo
