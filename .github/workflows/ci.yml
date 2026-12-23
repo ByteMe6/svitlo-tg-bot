@@ -33,3 +33,36 @@ jobs:
 
       - name: Build
         run: npm run build
+  deploy:
+    name: Deploy to server
+    needs: build-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Сборка образов на GitHub runner (7 ГБ RAM), а не на 1 ГБ VPS —
+      # иначе сборка кладёт сервер и он перестаёт отвечать.
+      - name: Build Docker images
+        run: |
+          set -euo pipefail
+          docker build -t svitlo-zp-bot-bot:latest -f Dockerfile .
+          docker build -t svitlo-zp-bot-site:latest -f Dockerfile.site .
+
+      - name: Deploy over SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          SSH="ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -i $HOME/.ssh/deploy_key ${DEPLOY_USER}@${DEPLOY_HOST}"
+          # 1) обновить код на сервере
+          $SSH 'set -e; cd ~/svitlo-zp-bot; git pull --ff-only'
+          # 2) залить образы (сжатый поток) и поднять сервисы
+          docker save svitlo-zp-bot-bot:latest svitlo-zp-bot-site:latest | gzip -1 | \
+            $SSH 'set -e; cd ~/svitlo-zp-bot; docker load; docker compose up -d --no-build bot site; docker compose ps'
+          rm -f ~/.ssh/deploy_key
