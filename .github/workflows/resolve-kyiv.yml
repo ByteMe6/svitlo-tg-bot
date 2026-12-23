@@ -8,7 +8,8 @@ name: Resolve Kyiv address groups
 
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    # Тижневий дозалив недобитих адрес (після першого повного прогону майже нічого не робить).
+    - cron: '0 3 * * 0'
   workflow_dispatch:
     inputs:
       limit:
@@ -28,7 +29,7 @@ concurrency:
 jobs:
   resolve:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 330
     strategy:
       fail-fast: false
       matrix:
@@ -58,7 +59,7 @@ jobs:
           RATE: ${{ github.event.inputs.rate || '3' }}
         run: |
           set -euo pipefail
-          ARGS="--addresses data/kyiv-addresses.json.gz --checkpoint ${STATE_DIR}/shard-${{ matrix.shard }}.jsonl --out ${STATE_DIR}/shard-${{ matrix.shard }}.json --shard ${{ matrix.shard }}/8 --rate ${RATE} --time-budget 850"
+          ARGS="--addresses data/kyiv-addresses.json.gz --checkpoint ${STATE_DIR}/shard-${{ matrix.shard }}.jsonl --out ${STATE_DIR}/shard-${{ matrix.shard }}.json --shard ${{ matrix.shard }}/8 --rate ${RATE} --time-budget 18000"
           if [ "${LIMIT}" != "0" ]; then ARGS="${ARGS} --limit ${LIMIT}"; fi
           python3 scripts/resolve-groups.py ${ARGS}
 
