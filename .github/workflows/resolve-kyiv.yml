@@ -59,7 +59,7 @@ jobs:
           RATE: ${{ github.event.inputs.rate || '3' }}
         run: |
           set -euo pipefail
-          ARGS="--addresses data/kyiv-addresses.json.gz --checkpoint ${STATE_DIR}/shard-${{ matrix.shard }}.jsonl --out ${STATE_DIR}/shard-${{ matrix.shard }}.json --shard ${{ matrix.shard }}/8 --rate ${RATE} --time-budget 18000"
+          ARGS="--addresses data/kyiv-addresses.json.gz --existing data/kyiv-groups.json --retry-notfound --checkpoint ${STATE_DIR}/shard-${{ matrix.shard }}.jsonl --out ${STATE_DIR}/shard-${{ matrix.shard }}.json --shard ${{ matrix.shard }}/8 --rate ${RATE} --time-budget 18000"
           if [ "${LIMIT}" != "0" ]; then ARGS="${ARGS} --limit ${LIMIT}"; fi
           python3 scripts/resolve-groups.py ${ARGS}
 
@@ -85,6 +85,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
       - name: Merge shard JSONs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -131,6 +134,22 @@ jobs:
           git add kyiv-groups.json
           git commit -q -m "kyiv-groups.json ($(date -u +%Y-%m-%dT%H:%MZ))"
           git push -q --force "$URL" "HEAD:map-groups"
+          # Оновлюємо словник у master (лише знайдені адреси), щоб нові прогони
+          # зберігали вже наявне і не втрачали результати.
+          cd "$GITHUB_WORKSPACE"
+          python3 - <<'PY2'
+          import json
+          d = json.load(open('/tmp/kyiv-groups.json', encoding='utf-8'))
+          with open('data/kyiv-groups.json', 'w', encoding='utf-8') as f:
+              json.dump(d.get('addresses', {}), f, ensure_ascii=False, indent=1)
+          PY2
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/kyiv-groups.json
+          if ! git diff --cached --quiet; then
+            git commit -q -m "data/kyiv-groups.json: оновлено з прогону карти"
+            git push -q "$URL" HEAD:master
+          fi
 
       - uses: actions/upload-artifact@v4
         with:

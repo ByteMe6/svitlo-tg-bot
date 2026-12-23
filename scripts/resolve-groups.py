@@ -64,7 +64,27 @@ def norm_street(s: str) -> str:
 
 
 def norm_house(s: str) -> str:
-    return re.sub(r"\s+", "", s.lower().replace("’", "").replace("'", "").replace("`", ""))
+    out = s.lower().replace("’", "").replace("'", "").replace("`", "")
+    # DTEK пише «13А», OSM — «13-А»; дефіси/пробіли/крапки не мають ваги.
+    return re.sub(r"[\s\-–—.,]+", "", out)
+
+
+def house_queries(h: str):
+    """Варіанти query для /houses: DTEK часто не приймає «13-А» чи «12 оф313»."""
+    raw = h.strip()
+    compact = re.sub(r"[\s\-–—.,]+", "", raw.lower())
+    out = []
+    for x in (raw, compact):
+        x = x.strip()
+        if x and x not in out:
+            out.append(x)
+    m = re.match(r"^(\d+[а-яіїєґa-z]?)", compact)
+    if m and m.group(1) not in out:
+        out.append(m.group(1))
+    m2 = re.match(r"^(\d+)", compact)
+    if m2 and m2.group(1) not in out:
+        out.append(m2.group(1))
+    return out
 
 
 def pick_street(items, osm_street: str):
@@ -215,7 +235,7 @@ def load_addresses(path: str):
     return out
 
 
-def load_checkpoint(path: str):
+def load_checkpoint(path: str, retry_notfound: bool = False):
     done = {}
     if not os.path.exists(path):
         return done
@@ -229,15 +249,46 @@ def load_checkpoint(path: str):
             except json.JSONDecodeError:
                 continue  # обірваний останній рядок — просто ігноруємо
             s, h, g = rec.get("s"), rec.get("h"), rec.get("g")
-            if isinstance(s, str) and isinstance(h, str):
-                done[(s, h)] = g if isinstance(g, str) and g else None
+            if not (isinstance(s, str) and isinstance(h, str)):
+                continue
+            if isinstance(g, str) and g:
+                done[(s, h)] = g
+            elif not retry_notfound or rec.get("retry") == 1:
+                if (s, h) not in done:
+                    done[(s, h)] = None
     return done
 
 
-def append_checkpoint(path: str, street: str, house: str, group):
+def load_existing(path: str):
+    """Готовий словник {street: {house: group}} — вже знайдене не чіпаємо."""
+    done = {}
+    if not path or not os.path.exists(path):
+        return done
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return done
+    if not isinstance(data, dict):
+        return done
+    # Формат або {street: {house: group}}, або {addresses: {street: {house: group}}}.
+    addrs = data.get("addresses") if isinstance(data.get("addresses"), dict) else data
+    for st, houses in addrs.items():
+        if not isinstance(houses, dict):
+            continue
+        for h, g in houses.items():
+            if isinstance(g, str) and g:
+                done[(str(st), str(h))] = g
+    return done
+
+
+def append_checkpoint(path: str, street: str, house: str, group, retry: bool = False):
     os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
+    rec = {"s": street, "h": house, "g": group}
+    if retry:
+        rec["retry"] = 1
     with open(path, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"s": street, "h": house, "g": group}, ensure_ascii=False) + "\n")
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         f.flush()
 
 
@@ -285,6 +336,8 @@ def main():
     ap.add_argument("--rate", type=float, default=3.0, help="запитів на секунду")
     ap.add_argument("--time-budget", type=int, default=900, help="секунд на запуск (0 = без ліміту)")
     ap.add_argument("--limit", type=int, default=0, help="макс. адрес за запуск (0 = без ліміту)")
+    ap.add_argument("--existing", default="", help="готовий словник {street:{house:group}} (не чіпаємо)")
+    ap.add_argument("--retry-notfound", action="store_true", help="перевірити раніше не знайдені адреси")
     args = ap.parse_args()
 
     try:
@@ -303,7 +356,13 @@ def main():
         ]
     else:
         addresses = all_addresses
-    done = load_checkpoint(args.checkpoint)
+    done = load_existing(args.existing)
+    ckpt = load_checkpoint(args.checkpoint, args.retry_notfound)
+    for k, v in ckpt.items():
+        if v:
+            done[k] = v
+        elif k not in done:
+            done[k] = None
     todo = [(s, h) for (s, h) in addresses if (s, h) not in done]
     print(
         f"shard {shard_i}/{shard_n}: усього {len(addresses)}, готово {len(addresses) - len(todo)}, "
@@ -343,7 +402,7 @@ def main():
             if not dtek_street:
                 for house in houses:
                     done[(street, house)] = None
-                    append_checkpoint(args.checkpoint, street, house, None)
+                    append_checkpoint(args.checkpoint, street, house, None, args.retry_notfound)
                     processed += 1
                 continue
             sid = int(dtek_street["id"])
@@ -353,7 +412,15 @@ def main():
                 if args.limit and processed >= args.limit:
                     break
                 try:
-                    dtek_house = pick_house(api.houses(sid, house), house)
+                    dtek_house = None
+                    seen_ids = set()
+                    for q in house_queries(house):
+                        items = api.houses(sid, q)
+                        fresh = [x for x in items if x.get("id") not in seen_ids]
+                        seen_ids.update(x.get("id") for x in items)
+                        dtek_house = pick_house(fresh, house)
+                        if dtek_house:
+                            break
                     group = None
                     if dtek_house:
                         group = api.group(sid, int(dtek_house["id"]))
@@ -361,7 +428,7 @@ def main():
                     blocked = True
                     break
                 done[(street, house)] = group
-                append_checkpoint(args.checkpoint, street, house, group)
+                append_checkpoint(args.checkpoint, street, house, group, args.retry_notfound)
                 processed += 1
                 if group:
                     found += 1
