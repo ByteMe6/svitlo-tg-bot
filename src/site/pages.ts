@@ -31,8 +31,8 @@ main{width:100%;max-width:1400px;min-width:0;margin:0 auto;padding:16px}
 .pill.bad{border-color:#7f1d1d;color:#fca5a5}.pill.ok{border-color:#14532d;color:#86efac}
 .search-wrap{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0;min-width:0}
 .search-wrap label{font-size:14px;color:var(--muted)}
-.search-wrap input{display:block;width:min(100%,340px);max-width:100%;min-width:0;padding:10px 12px;border-radius:10px;
-border:1px solid var(--line);background:#0f1218;color:var(--text);font-size:16px;outline:none}
+.search-wrap input{display:block;width:min(100%,340px);max-width:100%;min-width:0;margin:0;box-sizing:border-box;padding:10px 12px;border-radius:10px;
+border:1px solid var(--line);background:#0f1218;color:var(--text);font-size:16px;outline:none;-webkit-appearance:none;appearance:none}
 .search-wrap input:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(255,209,102,.18)}
 .tabs{display:flex;gap:8px;margin:12px 0;min-width:0}
 .tabs button{flex:1;min-width:0;padding:10px;border-radius:10px;border:1px solid var(--line);
@@ -79,8 +79,8 @@ background:var(--red);border-radius:5px;overflow:hidden;container-type:inline-si
 .hint{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
 .map-box{width:100%;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px;overflow-wrap:anywhere}
 .map-box label{display:block;margin-bottom:7px}
-.map-box input{display:block;box-sizing:border-box;width:100%;max-width:100%;min-width:0;padding:12px;border-radius:10px;border:1px solid var(--line);
-background:#0f1218;color:var(--text);font-size:16px}
+.map-box input{display:block;box-sizing:border-box;margin:0;width:100%;max-width:100%;min-width:0;padding:12px;border-radius:10px;border:1px solid var(--line);
+background:#0f1218;color:var(--text);font-size:16px;-webkit-appearance:none;appearance:none}
 ul{list-style:none;margin:8px 0 0;padding:0;width:100%;max-width:100%;min-width:0}
 li{min-width:0;max-width:100%}
 li button{display:block;width:100%;max-width:100%;min-width:0;height:auto;white-space:normal;overflow-wrap:anywhere;word-break:break-word;text-align:left;padding:11px 12px;margin-top:6px;border-radius:10px;

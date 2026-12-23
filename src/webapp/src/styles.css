@@ -894,6 +894,10 @@ body {
   font-family: inherit;
   font-size: 14px;
   line-height: 1.4;
+  /* iOS/Android WebView: прибираємо нативну рамку search-інпута, яка
+     інколи вилазить за контейнер на 1–2px. */
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .map-suggest {
@@ -1328,14 +1332,16 @@ body {
 }
 
 .map-live .map-search {
-  flex: 1 1 140px;
+  flex: 1 1 0;
   min-width: 0;
   max-width: 100%;
 }
 
 .map-live .map-search input {
+  width: 100%;
   min-width: 0;
   max-width: 100%;
+  box-sizing: border-box;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
 }
 
