@@ -59,7 +59,7 @@ jobs:
           RATE: ${{ github.event.inputs.rate || '3' }}
         run: |
           set -euo pipefail
-          ARGS="--addresses data/kyiv-addresses.json.gz --existing data/kyiv-groups.json --retry-notfound 2 --checkpoint ${STATE_DIR}/shard-${{ matrix.shard }}.jsonl --out ${STATE_DIR}/shard-${{ matrix.shard }}.json --shard ${{ matrix.shard }}/8 --rate ${RATE} --time-budget 18000"
+          ARGS="--addresses data/kyiv-addresses.json.gz --existing data/kyiv-groups.json --retry-notfound 3 --checkpoint ${STATE_DIR}/shard-${{ matrix.shard }}.jsonl --out ${STATE_DIR}/shard-${{ matrix.shard }}.json --shard ${{ matrix.shard }}/8 --rate ${RATE} --time-budget 18000"
           if [ "${LIMIT}" != "0" ]; then ARGS="${ARGS} --limit ${LIMIT}"; fi
           python3 scripts/resolve-groups.py ${ARGS}
 

@@ -426,7 +426,10 @@ def main():
             try:
                 dtek_street = None
                 for q in street_queries(street):
-                    dtek_street = pick_street(api.streets(q), street)
+                    # Порівнюємо з конкретним query: для перестановки
+                    # «105-та Садова» → «Садова 105» назва DTEK збігається
+                    # саме з «садова 105…», а не з оригінальним рядком OSM.
+                    dtek_street = pick_street(api.streets(q), q)
                     if dtek_street:
                         break
             except BlockedError:
