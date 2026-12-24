@@ -1072,8 +1072,17 @@ https://t.me/checkEnergy_Kyiv (бот — адмін з усіма правам�
 - Діагностикою виявлено (не змінювали без рішення замовника): Yasno віддає
   `EmergencyShutdowns` (60/60 today/tomorrow, slots=[]) і backup-поле
   `attention` «графіки не діють»; `kyiv_backup` через це показує останній
-  відомий графік і логує warn щохвилини. Мапа: прогони завершені
-  (`pending=0`), у БД 78 971 адреса, 30 394 з групою (38.5%); останній фікс
-  `665876a` ще не запускався в Actions (`gh workflow run resolve-kyiv.yml`).
+  відомий графік і логує warn щохвилини.
+- **Карта: прогони 8 шарів і збір адрес.** Workflow `resolve-kyiv.yml`
+  (dispatch 51378525811, success 27 хв 11 с) обробив усі 62 248 унікальних
+  OSM-адрес: 8 runner'ів (crc32(street)%8), кожен вів checkpoint
+  `shard-i.jsonl` і `shard-i.json`; merge зібрав `kyiv-groups.json`:
+  23 424 resolved, 38 824 notFound, pending 0, 1 392 вулиці — у
+  `map-groups` і `data/kyiv-groups.json` (master `cd767dd`).
+  Додано режим `scripts/kyiv-map-build.ts --import-groups <file>` (матчинг
+  за нормалізованими street/house як у resolve-groups.py, оновлює лише
+  `group_key=''`): імпортовано 310 раніше невідомих адрес, 0 конфліктів;
+  у прод-БД `kyiv_address` тепер 30 704 з 78 971 адрес мають групу
+  (2 914 вулиць, 96 тайлів).
 - Верифікація: tsc --noEmit, vitest 382/382, npm run build — зелені;
   деплой через push у master (CI).

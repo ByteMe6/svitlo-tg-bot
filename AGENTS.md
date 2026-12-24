@@ -63,6 +63,9 @@ npm run build                         # production-збірка
     `kyiv-groups.json` у гілці `map-groups` і артефакті `kyiv-groups`).
     Скрипт: `scripts/resolve-groups.py`, вхід `data/kyiv-addresses.json.gz`;
     запускати вручну: `gh workflow run resolve-kyiv.yml`.
+  - Імпорт результатів у БД мапи (без мережі):
+    `./node_modules/.bin/tsx scripts/kyiv-map-build.ts --import-groups data/kyiv-groups.json`
+    (оновлює `kyiv_address.group_key` лише там, де `group_key=''`).
 - **Чистка сервера:** `oracle-cloud-agent`/`snapd` видалені (жерли CPU),
   зайві сервіси (`ModemManager`, `rpcbind`, `iscsid`, `udisks2`,
   `unattended-upgrades`) вимкнені. Не встановлювати snap-зайві речі.

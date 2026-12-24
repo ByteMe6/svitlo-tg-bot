@@ -6,6 +6,8 @@
 //   --resolve   — дозаповнити групу ДТЕК/Yasno для адрес із group_key = ''
 //                 (довідник ДТЕК: streets → houses → group), з обмеженням
 //                 паралельності та retry; можна --limit N.
+//   --import-groups <file> — імпортувати готовий словник data/kyiv-groups.json
+//                 (з GitHub Actions) у kyiv_address без мережі ДТЕК.
 //   --stats     — лише показати лічильники в БД.
 //
 // Запуск: npx tsx scripts/kyiv-map-build.ts --osm --resolve
@@ -16,7 +18,7 @@
 
 import { Pool } from 'pg';
 import { createGunzip } from 'node:zlib';
-import { createReadStream } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fetchKyivGroup, fetchKyivHouses, fetchKyivStreets, kyivGroupKey } from '../src/sources/kyiv-yasno.js';
 import { tileOf } from '../src/storage/kyiv-map.js';
@@ -78,6 +80,14 @@ function normStreet(s: string): string {
 
 function normHouse(s: string): string {
   return s.toLowerCase().replace(/\s+/g, '').replace(/[’'`]/g, '');
+}
+
+/** Нормалізація будинку як у scripts/resolve-groups.py (імпорт словника). */
+function normHouseKey(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[’'`]/g, '')
+    .replace(/[\s\-–—.,]+/g, '');
 }
 
 /** Назва для показу: прибираємо зайві пробіли, лишаємо як в OSM. */
@@ -476,6 +486,63 @@ async function resolveAddresses(pool: Pool, limit: number | null): Promise<void>
   console.log(`Резолв завершено: адрес оброблено ${done}, груп знайдено ${resolved}`);
 }
 
+/**
+ * Імпорт готового словника {street:{house:group}} (data/kyiv-groups.json або
+ * map-groups:kyiv-groups.json) у kyiv_address: оновлюємо лише адреси без
+ * групи, за нормалізованими (street, house) як у resolve-groups.py.
+ * Не звертається до мережі ДТЕК — корисно після прогонів GitHub Actions.
+ */
+async function importGroups(pool: Pool, file: string): Promise<void> {
+  const raw = JSON.parse(readFileSync(file, 'utf-8')) as {
+    addresses?: Record<string, Record<string, string>>;
+  };
+  const addrs =
+    raw && typeof raw.addresses === 'object' && raw.addresses !== null
+      ? raw.addresses
+      : (raw as unknown as Record<string, Record<string, string>>);
+  const dict = new Map<string, string>();
+  for (const [street, houses] of Object.entries(addrs ?? {})) {
+    if (!houses || typeof houses !== 'object') continue;
+    for (const [house, group] of Object.entries(houses)) {
+      if (typeof group === 'string' && group) {
+        dict.set(`${normStreet(street)}|${normHouseKey(house)}`, group);
+      }
+    }
+  }
+  console.log(`Імпорт словника: ${dict.size} нормалізованих адрес із ${file}`);
+  const { rows } = await pool.query(
+    `SELECT osm_key, street, house FROM kyiv_address WHERE group_key = '' ORDER BY osm_key`,
+  );
+  const todo = rows as { osm_key: string; street: string; house: string }[];
+  const keys: string[] = [];
+  const groups: string[] = [];
+  for (const r of todo) {
+    const g = dict.get(`${normStreet(r.street)}|${normHouseKey(r.house)}`);
+    if (g) {
+      keys.push(r.osm_key);
+      groups.push(g);
+    }
+  }
+  console.log(`Імпорт: unresolved ${todo.length}, знайдено в словнику ${keys.length}`);
+  const CHUNK = 5000;
+  let updated = 0;
+  for (let i = 0; i < keys.length; i += CHUNK) {
+    const ck = keys.slice(i, i + CHUNK);
+    const cg = groups.slice(i, i + CHUNK);
+    const res = await pool.query(
+      `UPDATE kyiv_address AS a
+          SET group_key = v.group_key,
+              resolved_at = now(),
+              updated_at = now()
+         FROM unnest($1::text[], $2::text[]) AS v(osm_key, group_key)
+        WHERE a.osm_key = v.osm_key AND a.group_key = ''`,
+      [ck, cg],
+    );
+    updated += res.rowCount ?? 0;
+  }
+  console.log(`Імпорт завершено: оновлено адрес ${updated}`);
+}
+
 async function stats(pool: Pool): Promise<void> {
   const { rows } = await pool.query(
     `SELECT count(*)::int AS total,
@@ -502,7 +569,9 @@ async function main(): Promise<void> {
   const fileIdx = args.indexOf('--osm-file');
   const osmFile = fileIdx >= 0 ? args[fileIdx + 1] : undefined;
   const doResolve = args.includes('--resolve');
-  const doStats = args.includes('--stats') || (!doOsm && !osmFile && !doResolve);
+  const importIdx = args.indexOf('--import-groups');
+  const importFile = importIdx >= 0 ? args[importIdx + 1] : undefined;
+  const doStats = args.includes('--stats') || (!doOsm && !osmFile && !doResolve && !importFile);
   const limitIdx = args.indexOf('--limit');
   const limit = limitIdx >= 0 ? Number(args[limitIdx + 1]) : null;
 
@@ -511,6 +580,7 @@ async function main(): Promise<void> {
     if (doOsm) await ingestOsm(pool);
     if (osmFile) await ingestOsmFile(pool, osmFile);
     if (doResolve) await resolveAddresses(pool, limit);
+    if (importFile) await importGroups(pool, importFile);
     if (doStats) await stats(pool);
   } finally {
     await pool.end();
