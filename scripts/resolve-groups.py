@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import argparse
+import collections
 import gzip
 import json
 import os
@@ -50,102 +51,197 @@ _STREET_WORDS = [
     "проїзд", "проезд",
 ]
 _STREET_RE = re.compile(r"(^|\s)(?:" + "|".join(_STREET_WORDS) + r")(?=\s|$)", re.IGNORECASE)
+_APOSTROPHES = re.compile(r"[’‘`'ʼʹ]")
+_STREET_TYPE_MAP = {
+    "вулиця": "вул", "вулиц": "вул", "вул": "вул", "улица": "вул", "ул": "вул",
+    "проспект": "просп", "просп": "просп", "пр-т": "просп",
+    "бульвар": "бул", "бульв": "бул", "б-р": "бул",
+    "провулок": "пров", "пров": "пров", "переулок": "пров", "пер": "пров",
+    "площа": "пл", "пл": "пл",
+    "набережна": "наб", "наб": "наб",
+    "шосе": "шосе", "шоссе": "шосе",
+    "узвіз": "узвіз", "узвоз": "узвіз", "спуск": "узвіз",
+    "проїзд": "проїзд", "проезд": "проїзд",
+}
+_SERVICE_WORDS = {
+    "академіка", "митрополита", "павла", "івана", "лесі", "володимира",
+    "сергія", "валерія", "наталії", "данила", "олеся", "петра", "ярослава",
+    "богдана", "генерала", "маршала", "князя", "святого", "сімї", "симона",
+}
+
+
+def street_type(s: str) -> str | None:
+    low = s.lower().replace(".", " ")
+    for tok in re.split(r"\s+", low):
+        if tok in _STREET_TYPE_MAP:
+            return _STREET_TYPE_MAP[tok]
+    return None
 
 
 def norm_street(s: str) -> str:
-    out = s.lower().replace("’", "").replace("'", "").replace("`", "")
+    out = _APOSTROPHES.sub("", s.lower())
     out = out.replace(".", " ").replace("№", " ").replace(",", " ")
     while True:
         nxt = _STREET_RE.sub(r"\1 ", out)
         if nxt == out:
             break
         out = nxt
+    # OSM «1-ша/2-га/3-тя» ↔ DTEK «1-а/2-а/3-а»
+    out = re.sub(r"(\d+)-(?:ша|та|тя|га|ма)\b", r"\1-а", out)
     return re.sub(r"\s+", " ", out).strip()
 
 
 def norm_house(s: str) -> str:
-    out = s.lower().replace("’", "").replace("'", "").replace("`", "")
-    # DTEK пише «13А», OSM — «13-А»; дефіси/пробіли/крапки не мають ваги.
-    return re.sub(r"[\s\-–—.,]+", "", out)
+    out = _APOSTROPHES.sub("", s.lower())
+    out = re.sub(r"\s+", "", out).replace(".", "").replace(",", "")
+    out = re.sub(r"(корпус|корп|кор)", "к", out)
+    out = out.replace("-", "")
+    # 4/к1 → 4к1; 12/А → 12а, але дріб 1/2 лишаємо 1/2
+    out = re.sub(r"/(?=[а-яa-zк])", "", out)
+    return out
 
 
 def street_queries(street: str):
-    """Варіанти query для /streets: OSM «105-та Садова» ↔ DTEK «Садова 105»."""
+    """Варіанти query для /streets (порядок слів, апострофи, числові форми)."""
     out = []
-    base = norm_street(street) or street.strip()
-    if base:
-        out.append(base)
-    m = re.match(r"^(\d+)-(?:ша|та|тя|й|ий)\s+(.+)$", street.strip(), re.I)
+
+    def add(q: str):
+        q = re.sub(r"\s+", " ", q).strip()
+        if q and q not in out:
+            out.append(q)
+
+    base = norm_street(street)
+    add(base)
+    raw = street.strip()
+    if raw and raw != base:
+        add(raw)
+
+    # Зворотний порядок слів: «Володимира Івасюка» → «Івасюка Володимира».
+    tokens = base.split()
+    if len(tokens) > 1:
+        add(" ".join(reversed(tokens)))
+    # Запит по найдовшому значущому токену (прізвище) — API шукає за ним.
+    if len(tokens) > 1:
+        significant = sorted(
+            (t for t in tokens if len(t) >= 4 and t not in _SERVICE_WORDS),
+            key=lambda t: (-len(t), t),
+        )[:2]
+        for t in significant:
+            add(t)
+        # Прізвище + ім'я без службових слів («Академіка Заболотного» → «Заболотного»).
+        if len(tokens) > 1 and any(t in _SERVICE_WORDS for t in tokens):
+            core = [t for t in tokens if t not in _SERVICE_WORDS]
+            if core:
+                add(" ".join(core))
+                add(" ".join(reversed(core)))
+
+    # Числові форми: OSM «105-та Садова» ↔ DTEK «Садова 105», «Садова 105-а».
+    m = re.match(r"^(\d+)-(?:ша|та|тя|га|ма|й|ий)\s+(.+)$", raw, re.I)
     if m:
-        rest = norm_street(m.group(2))
+        num, rest = m.group(1), norm_street(m.group(2))
         if rest:
-            cand = f"{rest} {m.group(1)}"
-            if cand not in out:
-                out.append(cand)
+            for cand in (f"{rest} {num}", f"{rest} {num}-а", f"{num}-а {rest}", f"{num}-й {rest}"):
+                add(cand)
+    # «Садова 2-га» → «Садова 2», «2-а Садова»
+    m2 = re.match(r"^(.+?)\s+(\d+)-(?:ша|та|тя|га|ма|й|ий)$", raw, re.I)
+    if m2:
+        rest, num = norm_street(m2.group(1)), m2.group(2)
+        if rest:
+            for cand in (f"{rest} {num}", f"{rest} {num}-а", f"{num}-а {rest}"):
+                add(cand)
     return out
 
 
 def house_queries(h: str):
-    """Варіанти query для /houses: DTEK часто не приймає «13-А» чи «12 оф313»."""
+    """Варіанти query для /houses: DTEK часто пише «13А», «4/к1», «12 оф313»."""
     raw = h.strip()
-    compact = re.sub(r"[\s\-–—.,]+", "", raw.lower())
+    compact = norm_house(raw)
     out = []
-    for x in (raw, compact):
+
+    def add(x: str):
         x = x.strip()
         if x and x not in out:
             out.append(x)
-    m = re.match(r"^(\d+[а-яіїєґa-z]?)", compact)
-    if m and m.group(1) not in out:
-        out.append(m.group(1))
-    m2 = re.match(r"^(\d+)", compact)
-    if m2 and m2.group(1) not in out:
-        out.append(m2.group(1))
+
+    add(raw)
+    add(compact)
+    add(re.sub(r"[\s\-–—.,]+", "", raw))
+    # 4к1 ↔ 4/к1; 12а ↔ 12-А
+    m = re.match(r"^(\d+)(к.*)$", compact)
+    if m:
+        add(f"{m.group(1)}/{m.group(2)}")
+    if re.match(r"^\d+[а-яa-z]$", compact):
+        add(compact[:-1] + "-" + compact[-1].upper())
     return out
 
 
-def pick_street(items, osm_street: str):
+def pick_streets(items, osm_street: str):
+    """Правдоподібні DTEK-кандидати для OSM-вулиці (до 3, найкращі перші).
+
+    Порівнюємо token-set (порядок слів не важливий: «Івасюка Володимира» ↔
+    «Володимира Івасюка»), враховуємо тип (вул./просп./пров./пл…), щоб не
+    підмінити площу вулицею. Для дублів (Левадна / Левадна (Бортничі))
+    повертаємо кілька кандидатів — будинки перевіряємо по всіх, поки не
+    знайдемо групу.
+    """
     target = norm_street(osm_street)
     if not target:
-        return None
-    best = None
-    for it in items:
-        n = norm_street(str(it.get("value", "")))
-        score = 0
-        if n == target:
-            score = 100
-        elif n.startswith(target) or target.startswith(n):
-            score = 70
-        elif target in n or n in target:
-            score = 50
-        if score and (best is None or score > best[2]):
-            best = (it, n, score)
-    return best[0] if best else None
+        return []
+    t_type = street_type(osm_street)
+    tt = collections.Counter(target.split())
+    target_len = sum(tt.values())
+    scored = []
+    for idx, it in enumerate(items):
+        value = str(it.get("value", ""))
+        cand = norm_street(value)
+        if not cand:
+            continue
+        c_type = street_type(value)
+        if t_type and c_type and t_type != c_type:
+            continue
+        ct = collections.Counter(cand.split())
+        cand_len = sum(ct.values())
+        if cand == target or ct == tt:
+            base = 100
+        elif target in cand or cand in target:
+            base = 78
+        elif all(tt[k] <= ct.get(k, 0) for k in tt) or all(
+            ct[k] <= tt.get(k, 0) for k in ct
+        ):
+            base = 68
+        else:
+            continue
+        diff = abs(target_len - cand_len)
+        type_bonus = 3 if (t_type and c_type and t_type == c_type) else 0
+        scored.append(((base + type_bonus, -diff, -idx), it))
+    if not scored:
+        return []
+    scored.sort(key=lambda x: x[0], reverse=True)
+    best = scored[0][0][0]
+    out = []
+    seen = set()
+    for key, it in scored:
+        if key[0] < best - 25:
+            break
+        sid = it.get("id")
+        if sid in seen:
+            continue
+        seen.add(sid)
+        out.append(it)
+        if len(out) >= 3:
+            break
+    return out
 
 
 def pick_house(items, osm_house: str):
+    """Точний збіг будинку за канонічним номером (без небезпечного prefix)."""
     target = norm_house(osm_house)
-    best = None
+    if not target:
+        return None
     for it in items:
-        n = norm_house(str(it.get("value", "")))
-        score = 0
-        if n == target:
-            score = 100
-        else:
-            stripped = re.sub(r"[ввод\s].*$", "", n)
-            if stripped == target or stripped.replace("/", "") == target.replace("/", ""):
-                score = 60
-        if score == 0:
-            if n.startswith(target) and not (
-                len(n) > len(target) and n[len(target)].isdigit()
-            ):
-                score = 40
-            elif target.startswith(n) and not (
-                len(target) > len(n) and target[len(n)].isdigit()
-            ):
-                score = 40
-        if score and (best is None or score > best[2]):
-            best = (it, n, score)
-    return best[0] if best else None
+        if norm_house(str(it.get("value", ""))) == target:
+            return it
+    return None
 
 
 class BlockedError(Exception):
@@ -424,42 +520,45 @@ def main():
                 print(f"ліміт {args.limit} адрес за запуск — зупиняємось", flush=True)
                 break
             try:
-                dtek_street = None
+                dtek_streets = []
                 for q in street_queries(street):
-                    # Порівнюємо з конкретним query: для перестановки
-                    # «105-та Садова» → «Садова 105» назва DTEK збігається
-                    # саме з «садова 105…», а не з оригінальним рядком OSM.
-                    dtek_street = pick_street(api.streets(q), q)
-                    if dtek_street:
+                    # Порівнюємо з оригінальною OSM-вулицею (token-set + тип),
+                    # а query лише підбирає кандидатів (порядок слів тощо).
+                    dtek_streets = pick_streets(api.streets(q), street)
+                    if dtek_streets:
                         break
             except BlockedError:
                 blocked = True
                 break
-            if not dtek_street:
+            if not dtek_streets:
                 for house in houses:
                     done[(street, house)] = None
                     append_checkpoint(args.checkpoint, street, house, None, args.retry_notfound)
                     processed += 1
                 continue
-            sid = int(dtek_street["id"])
             for house in houses:
                 if args.time_budget and time.monotonic() - started >= args.time_budget:
                     break
                 if args.limit and processed >= args.limit:
                     break
+                group = None
                 try:
-                    dtek_house = None
-                    seen_ids = set()
-                    for q in house_queries(house):
-                        items = api.houses(sid, q)
-                        fresh = [x for x in items if x.get("id") not in seen_ids]
-                        seen_ids.update(x.get("id") for x in items)
-                        dtek_house = pick_house(fresh, house)
-                        if dtek_house:
-                            break
-                    group = None
-                    if dtek_house:
+                    for dtek_street in dtek_streets:
+                        sid = int(dtek_street["id"])
+                        dtek_house = None
+                        seen_ids = set()
+                        for q in house_queries(house):
+                            items = api.houses(sid, q)
+                            fresh = [x for x in items if x.get("id") not in seen_ids]
+                            seen_ids.update(x.get("id") for x in items)
+                            dtek_house = pick_house(fresh, house)
+                            if dtek_house:
+                                break
+                        if not dtek_house:
+                            continue
                         group = api.group(sid, int(dtek_house["id"]))
+                        if group:
+                            break
                 except BlockedError:
                     blocked = True
                     break
