@@ -18,6 +18,10 @@ export type ChainSuccess = {
 const BACKOFF_MS = [20_000, 60_000, 120_000];
 export const BACKOFF_MAX_MS = 300_000;
 
+/** Не спамимо однаковим warn про порожній графік кожен тік (раз на 5 хв). */
+const EMPTY_WARN_EVERY_MS = 300_000;
+const emptyWarnAt = new Map<string, number>();
+
 export function nextBackoffMs(failureCount: number): number {
   if (failureCount <= 0) return 0;
   if (failureCount <= BACKOFF_MS.length) return BACKOFF_MS[failureCount - 1] as number;
@@ -36,7 +40,14 @@ export async function pollOnce(
     try {
       const schedules = await source.fetch(opts);
       if (schedules.length === 0) {
-        logger.warn({ source: source.name }, 'джерело повернуло порожній графік');
+        const now = Date.now();
+        const last = emptyWarnAt.get(source.name) ?? 0;
+        if (now - last >= EMPTY_WARN_EVERY_MS) {
+          emptyWarnAt.set(source.name, now);
+          logger.warn({ source: source.name }, 'джерело повернуло порожній графік');
+        } else {
+          logger.debug({ source: source.name }, 'джерело повернуло порожній графік');
+        }
         continue;
       }
       logger.info(

@@ -1072,7 +1072,14 @@ https://t.me/checkEnergy_Kyiv (бот — адмін з усіма правам�
 - Діагностикою виявлено (не змінювали без рішення замовника): Yasno віддає
   `EmergencyShutdowns` (60/60 today/tomorrow, slots=[]) і backup-поле
   `attention` «графіки не діють»; `kyiv_backup` через це показує останній
-  відомий графік і логує warn щохвилини.
+  відомий графік (warn тепер раз на 5 хв, у решту тіків debug).
+- **Діагностика навантаження сервера (24.12):** CPU/мережа/диск/БД у нормі
+  (load 0.1–0.4; bot/site/db ~0% CPU; БД 36 МБ; OOM немає); RAM 951 МБ
+  заповнена ~60% + swap ~155 МБ через Docker runtime (dockerd+containerd
+  ~112 МБ), два Node-процеси і slab/page cache; головне — CPU steal
+  гіпервізора Oracle 7–48%; помітний зайвий churn — healthcheck-и
+  (db pg_isready кожні 5 с, bot/site `node -e` кожні 30 с). Зменшено:
+  db 5с→30с, bot/site 30с→60с; `kyiv_yasno` warn не частіше 1/5хв.
 - **Карта: прогони 8 шарів і збір адрес.** Workflow `resolve-kyiv.yml`
   (dispatch 51378525811, success 27 хв 11 с) обробив усі 62 248 унікальних
   OSM-адрес: 8 runner'ів (crc32(street)%8), кожен вів checkpoint
