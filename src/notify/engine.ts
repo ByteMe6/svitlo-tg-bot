@@ -48,7 +48,30 @@ import {
 // Етап 7: каталог текстів обираємо за мовою користувача (users.lang).
 import * as T from '../bot/texts.js';
 import { getT } from '../bot/locale.js';
-import { renderKyivDayImage, renderKyivStatusCard } from './channel-image.js';
+import { renderKyivStatusCard } from './channel-image.js';
+import {
+  buildScheduleNotification,
+  cardImage,
+  dayImage,
+  formatGroupMorningHtml,
+  formatMorningHtml,
+  formatNeighborAlertHtml,
+  formatQuietDayHtml,
+  formatReminderHtml,
+  formatRepairPlannedHtml,
+  formatRepairUrgentHtml,
+  formatReturnHtml,
+  formatWeeklyHtml,
+  morningImageSpec,
+  sendScheduleNotification,
+} from './schedule-notice.js';
+import {
+  inQuietWindow,
+  isQuietForSettings,
+  morningAction,
+  MORNING_FROM_HHMM,
+} from './quiet-window.js';
+export { inQuietWindow };
 import type { Source } from '../sources/types.js';
 import type { RepairsCache } from '../sources/zoe-repairs.js';
 
@@ -67,21 +90,6 @@ export type WatcherDeps = {
   hotFrom: string;
   hotTo: string;
 };
-
-/** Чи потрапляє цьому чаті тихий режим (ТЗ §10.7). */
-export function inQuietWindow(
-  nowHhmm: string,
-  from: string,
-  to: string,
-): boolean {
-  const now = toMinutes(nowHhmm);
-  const start = toMinutes(from);
-  const end = toMinutes(to);
-  if (start === end) return false;
-  if (start < end) return now >= start && now < end;
-  // перехід через північ (23:00–07:00)
-  return now >= start || now < end;
-}
 
 type StoredDay = {
   updatedAt: string | null;
@@ -169,8 +177,11 @@ export class Watcher {
     const base = delayMs ?? this.intervalMs();
     const extras = this.pendingExtra.filter((t) => t > Date.now()).sort((a, b) => a - b);
     const nextExtraDelay = extras.length > 0 ? extras[0]! - Date.now() : Infinity;
-    const delay = Math.max(0, Math.min(base, nextExtraDelay)) + this.jitter();
-    this.timer = setTimeout(() => void this.tick(true), Math.max(0, delay));
+    const delay = Math.min(base, nextExtraDelay);
+    // Додаткові перевірки (+60с/+3хв) — без jitter, щоб не було тіків через
+    // 0.17с, коли негативний jitter з'їдає весь запас.
+    const withJitter = nextExtraDelay >= base ? delay + this.jitter() : delay;
+    this.timer = setTimeout(() => void this.tick(true), Math.max(0, withJitter));
   }
 
   private async tick(withExtraChecks: boolean): Promise<void> {
@@ -332,12 +343,29 @@ export class Watcher {
         const kb = settings.changeButtons
           ? new InlineKeyboard().text(t.CHANGE_SHARE, 'more:share').text(t.CHANGE_HOME, 'home:pick')
           : undefined;
+        // Картинка зміни (якщо увімкнено «Рисунок графіка»): картка черги з
+        // актуальними інтервалами ПІСЛЯ зміни; для завтра — заголовок «на завтра».
+        const image = settings.scheduleImage
+          ? cardImage({
+              lang,
+              which: day.date === today ? 'today' : 'tomorrow',
+              date: day.date,
+              updated: updatedHhmm,
+              queue,
+              label: labelForQueue(queue, addresses, lang),
+              ranges: newRanges,
+            })
+          : null;
+        const notice = buildScheduleNotification({
+          chatId: target.id,
+          kind: 'schedule_change',
+          html: text,
+          image,
+          keyboard: kb,
+          silent,
+        });
         try {
-          const sent = await this.deps.bot.api.sendMessage(target.id, text, {
-            parse_mode: 'HTML',
-            ...(silent ? { disable_notification: true } : {}),
-            ...(kb ? { reply_markup: kb } : {}),
-          });
+          const sent = await sendScheduleNotification(this.deps.bot.api, notice);
           await markSent(this.deps.pool, target.id, 'schedule_change', day.date, queue, rangeKey, 0);
           // cleanupOldChanges: видалити попереднє повідомлення за чергу
           if (settings.cleanupOldChanges) {
@@ -346,7 +374,7 @@ export class Watcher {
               await this.deps.bot.api.deleteMessage(target.id, oldMsgId).catch(() => undefined);
             }
           }
-          await setChatState(this.deps.pool, target.id, `last_change_message:${queue}`, sent.message_id as number);
+          await setChatState(this.deps.pool, target.id, `last_change_message:${queue}`, sent.messageId);
         } catch (err) {
           await this.handleSendError(target.id, err);
         }
@@ -397,9 +425,29 @@ export class Watcher {
         ? todayDay.updatedAt ?? hhmmKyiv(todayDay.fetchedAt)
         : null;
       const lines = queues.map((q) => t.groupRangesLine(q, todayDay?.ranges[q] ?? []));
-      const text = t.groupMorningText(formatDateHuman(today, lang), updated, lines);
+      const dateHuman = formatDateHuman(today, lang);
+      const html = formatGroupMorningHtml(lang, dateHuman, updated, lines);
+      // Групам картинку додаємо завжди (без окремого перемикача): денна
+      // діаграма всіх обраних груп чату; gs.pinnedImage стосується лише
+      // закріпленого статусу, тож його не використовуємо.
+      const image = todayDay
+        ? dayImage({
+            lang,
+            which: 'today',
+            date: today,
+            updated,
+            ranges: Object.fromEntries(queues.map((q) => [q, todayDay.ranges[q] ?? []])),
+            nowHhmm: hhmmKyiv(now),
+          })
+        : null;
+      const notice = buildScheduleNotification({
+        chatId,
+        kind: 'group_morning',
+        html,
+        image,
+      });
       try {
-        await this.deps.bot.api.sendMessage(chatId, text);
+        await sendScheduleNotification(this.deps.bot.api, notice);
         await markSent(this.deps.pool, chatId, 'group_morning', today, qKey, '', 0);
       } catch (err) {
         await this.handleSendError(chatId, err);
@@ -457,8 +505,25 @@ export class Watcher {
           nowWithoutLight,
         });
         if (!text) continue;
+        // Групові зміни: денна діаграма зі зміненою чергою (timeline дня
+        // після зміни), картинку додаємо завжди — див. коментар у
+        // handleGroupSchedules.
+        const image = dayImage({
+          lang,
+          which: day.date === today ? 'today' : 'tomorrow',
+          date: day.date,
+          updated: updatedHhmm,
+          ranges: { [queue]: newRanges },
+          ...(day.date === today ? { nowHhmm: hhmmKyiv(now) } : {}),
+        });
+        const notice = buildScheduleNotification({
+          chatId,
+          kind: 'schedule_change',
+          html: text,
+          image,
+        });
         try {
-          await this.deps.bot.api.sendMessage(chatId, text, { parse_mode: 'HTML' });
+          await sendScheduleNotification(this.deps.bot.api, notice);
           await markSent(this.deps.pool, chatId, 'schedule_change', day.date, queue, rangeKey, 0);
         } catch (err) {
           await this.handleSendError(chatId, err);
@@ -492,7 +557,7 @@ export class Watcher {
     today: string,
   ): boolean {
     void variant;
-    const quiet = inQuietWindow(hhmmKyiv(now), settings.quietFrom ?? '00:00', settings.quietTo ?? '06:00');
+    const quiet = isQuietForSettings(settings, hhmmKyiv(now));
     // Виняток §10.7: нове відключення у найближчі 3 год — зі звуком навіть у тихому режимі
     const urgent = newRanges.some((r) => {
       const start =
@@ -522,7 +587,7 @@ export class Watcher {
     const queues = mergedQueues(settings.queues, addresses.map((a) => a.queue));
     const nowHhmm = hhmmKyiv(now);
     const nowMin = toMinutes(nowHhmm);
-    const quiet = inQuietWindow(nowHhmm, settings.quietFrom ?? '00:00', settings.quietTo ?? '06:00');
+    const quiet = isQuietForSettings(settings, nowHhmm);
 
     // --- Нагадування перед відключенням (§10.2) ---
     if (settings.reminderOffsets.length > 0 || settings.returnReminder) {
@@ -568,10 +633,33 @@ export class Watcher {
       }
     }
 
-    // --- Ранковий графік (§10.4) ---
-    if (settings.morningBrief && now.getHours() >= 8 && now.getHours() < 12) {
-      if (!(await hasSent(this.deps.pool, target.id, 'morning', today, '', '', 0))) {
-        await this.sendMorning(target.id, settings, addresses, queues, schedules, now, today);
+    // --- Ранковий графік (§10.4): як тільки з'явився графік на сьогодні ---
+    // У тихому режимі не надсилаємо й не позначаємо надісланим — відкладаємо
+    // до завершення тихого режиму (навіть якщо він закінчиться після 12:00).
+    if (
+      settings.morningBrief &&
+      toMinutes(nowHhmm) >= toMinutes(MORNING_FROM_HHMM)
+    ) {
+      const alreadySent = await hasSent(this.deps.pool, target.id, 'morning', today, '', '', 0);
+      if (!alreadySent) {
+        const todaySchedule = schedules.find((s) => s.date === today) ?? null;
+        const pendingQuiet =
+          (await getChatState<string>(this.deps.pool, target.id, 'morning_pending')) === today;
+        const action = morningAction({
+          nowHhmm,
+          hasSchedule: todaySchedule !== null,
+          alreadySent,
+          quiet,
+          pendingQuiet,
+        });
+        if (action === 'defer') {
+          if (!pendingQuiet) {
+            await setChatState(this.deps.pool, target.id, 'morning_pending', today);
+          }
+        } else if (action === 'send') {
+          await this.sendMorning(target.id, settings, addresses, queues, schedules, now, today);
+          await setChatState(this.deps.pool, target.id, 'morning_pending', null);
+        }
       }
     }
 
@@ -593,7 +681,7 @@ export class Watcher {
         : true;
       if (!hasOutagesToday && now.getHours() >= 6 && now.getHours() < 24) {
         if (!(await hasSent(this.deps.pool, target.id, 'quiet_day', today, '', '', 0))) {
-          await this.sendSilentText(target.id, getT(lang).QUIET_DAY_TEXT);
+          await this.sendQuietDay(target.id, lang);
           await markSent(this.deps.pool, target.id, 'quiet_day', today, '', '', 0);
         }
       }
@@ -606,7 +694,6 @@ export class Watcher {
     for (const target of targets) {
       const settings = loadSettings(target.settingsJson);
       const lang = settings.lang ?? 'uk';
-      const t = getT(lang);
       const addresses = await listUserAddresses(this.deps.pool, target.id);
       if (addresses.length === 0) continue;
       for (const a of addresses) {
@@ -624,28 +711,33 @@ export class Watcher {
 
         const label = labelDisplay(a.label, lang);
         const addressStr = `${a.city}, ${a.street}, ${a.house}`;
-        let text: string;
-        if (isPlanned) {
-          text = t.repairPlannedText({
-            label,
-            address: addressStr,
-            dateHuman: formatDateHuman(date, lang),
-            fromHhmm: '09:00',
-            toHhmm: reason.to ?? '16:00',
-          });
-        } else {
-          text = t.repairUrgentText({
-            kind: reason.type === 'emergency' ? 'emergency' : 'urgent',
-            label,
-            address: addressStr,
-            toHhmm: reason.to ?? '16:00',
-          });
-        }
-        const silent = !isPlanned ? false : inQuietWindow(hhmmKyiv(now), settings.quietFrom ?? '00:00', settings.quietTo ?? '06:00');
+        const html = isPlanned
+          ? formatRepairPlannedHtml(lang, {
+              label,
+              address: addressStr,
+              dateHuman: formatDateHuman(date, lang),
+              fromHhmm: '09:00',
+              toHhmm: reason.to ?? '16:00',
+            })
+          : formatRepairUrgentHtml(lang, {
+              kind: reason.type === 'emergency' ? 'emergency' : 'urgent',
+              label,
+              address: addressStr,
+              toHhmm: reason.to ?? '16:00',
+            });
+        const silent = !isPlanned ? false : isQuietForSettings(settings, hhmmKyiv(now));
+        const notice = buildScheduleNotification({
+          chatId: target.id,
+          kind: isPlanned
+            ? 'repair_planned'
+            : reason.type === 'emergency'
+              ? 'repair_emergency'
+              : 'repair_urgent',
+          html,
+          silent,
+        });
         try {
-          await this.deps.bot.api.sendMessage(target.id, text, {
-            ...(silent ? { disable_notification: true } : {}),
-          });
+          await sendScheduleNotification(this.deps.bot.api, notice);
           await markSent(
             this.deps.pool,
             target.id,
@@ -704,22 +796,22 @@ export class Watcher {
         const queues = mergedQueues(settings.queues, addresses.map((a) => a.queue));
         if (!queues.includes(queue)) continue;
         // Текст і кнопки — мовою отримувача (кнопки ті самі, що на §9.5).
-        const text = t.neighborAlert(queue, count, street, urgent ? others : null);
+        const html = formatNeighborAlertHtml(lang, queue, count, street, urgent ? others : null);
         const kb = new InlineKeyboard()
           .text(t.NO_POWER_BTN, `nb:no:${queue}`)
           .text(t.POWER_ON_BTN, `nb:yes:${queue}`);
-        const quiet = inQuietWindow(
-          hhmmKyiv(now),
-          settings.quietFrom ?? '00:00',
-          settings.quietTo ?? '06:00',
-        );
+        const quiet = isQuietForSettings(settings, hhmmKyiv(now));
         // §10.9: не надсилати в тихий режим (окрім термінового).
         if (quiet && !urgent) continue;
+        const notice = buildScheduleNotification({
+          chatId: target.id,
+          kind: 'neighbor_alert',
+          html,
+          keyboard: kb,
+          silent: quiet || settings.soundMode === 'off',
+        });
         try {
-          await this.deps.bot.api.sendMessage(target.id, text, {
-            reply_markup: kb,
-            ...(quiet || settings.soundMode === 'off' ? { disable_notification: true } : {}),
-          });
+          await sendScheduleNotification(this.deps.bot.api, notice);
         } catch (err) {
           await this.handleSendError(target.id, err);
         }
@@ -875,12 +967,17 @@ export class Watcher {
     const date = day.date;
     const type = 'reminder';
     if (await hasSent(this.deps.pool, chatId, type, date, queue, rangeKey, offset)) return;
-    const text = getT(settings.lang).reminderText(title, rangeString([range]), offset, tomorrow);
+    const html = formatReminderHtml(
+      settings.lang ?? 'uk',
+      title,
+      rangeString([range]),
+      offset,
+      tomorrow,
+    );
     const silent = quiet || settings.soundMode === 'off';
+    const notice = buildScheduleNotification({ chatId, kind: 'reminder', html, silent });
     try {
-      await this.deps.bot.api.sendMessage(chatId, text, {
-        ...(silent ? { disable_notification: true } : {}),
-      });
+      await sendScheduleNotification(this.deps.bot.api, notice);
       await markSent(this.deps.pool, chatId, type, date, queue, rangeKey, offset);
     } catch (err) {
       await this.handleSendError(chatId, err);
@@ -900,12 +997,17 @@ export class Watcher {
   ): Promise<void> {
     const date = day.date;
     if (await hasSent(this.deps.pool, chatId, 'return', date, queue, rangeKey, offset)) return;
-    const text = getT(settings.lang).returnText(title, offset, range.end, offset === 0);
+    const html = formatReturnHtml(
+      settings.lang ?? 'uk',
+      title,
+      offset,
+      range.end,
+      offset === 0,
+    );
     const silent = quiet || settings.soundMode === 'off';
+    const notice = buildScheduleNotification({ chatId, kind: 'return', html, silent });
     try {
-      await this.deps.bot.api.sendMessage(chatId, text, {
-        ...(silent ? { disable_notification: true } : {}),
-      });
+      await sendScheduleNotification(this.deps.bot.api, notice);
       await markSent(this.deps.pool, chatId, 'return', date, queue, rangeKey, offset);
     } catch (err) {
       await this.handleSendError(chatId, err);
@@ -922,7 +1024,6 @@ export class Watcher {
     today: string,
   ): Promise<void> {
     const lang = settings.lang ?? 'uk';
-    const t = getT(lang);
     const todaySchedule = schedules.find((s) => s.date === today);
     const dateHuman = formatDateHuman(today, lang);
     const updated = todaySchedule?.updatedAt ? todaySchedule.updatedAt : (todaySchedule ? hhmmKyiv(todaySchedule.fetchedAt) : null);
@@ -934,12 +1035,29 @@ export class Watcher {
       const line = formatOutageLine(title, ranges, 1, lang);
       if (line) lines.push(line);
     }
-    const text = t.morningText({ dateHuman, updatedLabel: updated, queueLines: lines });
+    const html = formatMorningHtml(lang, { dateHuman, updatedLabel: updated, queueLines: lines });
+    // Картинка до ранкового графіка: одна черга — картка, кілька — діаграма.
+    const image = settings.scheduleImage
+      ? morningImageSpec({
+          lang,
+          date: today,
+          day: todaySchedule ?? null,
+          updated,
+          queues,
+          labelFor: (q) => labelForQueue(q, addresses, lang),
+          nowHhmm: hhmmKyiv(now),
+        })
+      : null;
     const silent = quietMuted(settings, now);
+    const notice = buildScheduleNotification({
+      chatId,
+      kind: 'morning',
+      html,
+      image,
+      silent,
+    });
     try {
-      await this.deps.bot.api.sendMessage(chatId, text, {
-        ...(silent ? { disable_notification: true } : {}),
-      });
+      await sendScheduleNotification(this.deps.bot.api, notice);
       await markSent(this.deps.pool, chatId, 'morning', today, '', '', 0);
     } catch (err) {
       await this.handleSendError(chatId, err);
@@ -1003,21 +1121,27 @@ export class Watcher {
       );
     }
     const rangeHuman = `${formatDateHuman(monday, lang)} – ${formatDateHuman(today, lang)}`;
-    const text = t.weeklyText({ rangeHuman, blocks });
+    const html = formatWeeklyHtml(lang, { rangeHuman, blocks });
     const silent = quietMuted(settings, now);
+    const notice = buildScheduleNotification({ chatId, kind: 'weekly', html, silent });
     try {
-      await this.deps.bot.api.sendMessage(chatId, text, {
-        ...(silent ? { disable_notification: true } : {}),
-      });
+      await sendScheduleNotification(this.deps.bot.api, notice);
       await markSent(this.deps.pool, chatId, 'weekly', weekKey(today), '', '', 0);
     } catch (err) {
       await this.handleSendError(chatId, err);
     }
   }
 
-  private async sendSilentText(chatId: number, text: string): Promise<void> {
+  /** Тихий день (§10.6): HTML-сповіщення без звуку через спільний sender. */
+  private async sendQuietDay(chatId: number, lang: 'uk' | 'ru'): Promise<void> {
+    const notice = buildScheduleNotification({
+      chatId,
+      kind: 'quiet_day',
+      html: formatQuietDayHtml(lang),
+      silent: true,
+    });
     try {
-      await this.deps.bot.api.sendMessage(chatId, text, { disable_notification: true });
+      await sendScheduleNotification(this.deps.bot.api, notice);
     } catch (err) {
       await this.handleSendError(chatId, err);
     }
@@ -1040,6 +1164,16 @@ function titleFor(queue: QueueId, addresses: SavedAddress[], lang: 'uk' | 'ru' =
   return queueTitle(queue, addresses, lang);
 }
 
+/** Підпис адреси для черги (для картки-картинки) або null. */
+function labelForQueue(
+  queue: QueueId,
+  addresses: SavedAddress[],
+  lang: 'uk' | 'ru' = 'uk',
+): string | null {
+  const addr = addresses.find((a) => a.queue === queue);
+  return addr ? labelDisplay(addr.label, lang) : null;
+}
+
 function fmtHours(min: number): string {
   const h = Math.floor(min / 60);
   const m = min % 60;
@@ -1048,11 +1182,7 @@ function fmtHours(min: number): string {
 }
 
 function quietMuted(settings: Settings, now: Date): boolean {
-  return inQuietWindow(
-    hhmmKyiv(now),
-    settings.quietFrom ?? '00:00',
-    settings.quietTo ?? '06:00',
-  ) || settings.soundMode === 'off';
+  return isQuietForSettings(settings, hhmmKyiv(now)) || settings.soundMode === 'off';
 }
 
 function isSunday(now: Date): boolean {

@@ -35,8 +35,8 @@ export const DEFAULT_SETTINGS: Settings = {
   reminderOffsets: [30],
   returnReminder: true,
   returnOffset: 10,
-  quietFrom: null,
-  quietTo: null,
+  quietFrom: '00:00',
+  quietTo: '06:00',
   soundMode: 'all',
   cleanupOldChanges: true,
   morningBrief: true,
@@ -131,6 +131,20 @@ export function loadSettings(json: unknown): Settings {
   }
   if (out.soundMode !== 'all' && out.soundMode !== 'important' && out.soundMode !== 'off') {
     out.soundMode = 'all';
+  }
+  // Тихий режим: обидві межі — валідні 'HH:MM' (або обидві null = вимкнено).
+  // Якщо ключів немає в JSON — лишаємо дефолт 00:00–06:00 (ТЗ §10.7);
+  // явний null/часткові/невалідні значення вимикають режим.
+  const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const valid = (v: unknown): v is string => typeof v === 'string' && hhmm.test(v);
+  if (src.quietFrom !== undefined || src.quietTo !== undefined) {
+    if (valid(src.quietFrom) && valid(src.quietTo)) {
+      out.quietFrom = src.quietFrom;
+      out.quietTo = src.quietTo;
+    } else {
+      out.quietFrom = null;
+      out.quietTo = null;
+    }
   }
   return out;
 }

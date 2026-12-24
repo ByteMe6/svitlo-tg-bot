@@ -195,9 +195,13 @@ function assemblePost(
 
 
 
-/** Видима довжина HTML-рядка (без тегів) — як для ліміту caption 1024. */
+/** Видима довжина HTML-рядка (без тегів, entity = 1 символ) — ліміт caption 1024. */
 function visibleTextLen(s: string): number {
-  return s.replace(/<[^>]*>/g, '').length;
+  return s
+    .replace(/<[^>]*>/g, '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&').length;
 }
 
 /**
@@ -247,20 +251,19 @@ export function formatKyivDayCaption(input: DayPostInput): string {
   const build = (lines: string[]): string => [title, '', ...lines, '', footer].join('\n');
 
   // 1) Графік: якщо всі групи не влізають у 1024 — лишаємо скільки вміщається,
-  //    решта є на картинці (вона завжди прикріплена до поста).
+  //    решта є на картинці (вона завжди прикріплена до поста). Маркер про
+  //    решту враховуємо в ліміті ДО додавання, щоб не перевищити 1024.
   const kept = [...scheduleLines];
+  const marker = '<i>…решта груп — на картинці</i>';
   let truncated = false;
-  while (kept.length > 1 && visibleTextLen(build(kept)) > 1024) {
+  while (kept.length > 0) {
+    const candidate = truncated ? [...kept, marker] : kept;
+    if (visibleTextLen(build(candidate)) <= 1024) break;
     kept.pop();
     truncated = true;
   }
-  while (kept.length === 1 && visibleTextLen(build(kept)) > 1024) {
-    // Екстремальний випадок (один рядок довший за весь caption) — не буває
-    // на практиці з 60 групами, але не даємо зламати ліміт.
-    break;
-  }
   const body: string[] = [...kept];
-  if (truncated) body.push('<i>…решта груп — на картинці</i>');
+  if (truncated && visibleTextLen(build([...body, marker])) <= 1024) body.push(marker);
 
   // 2) Журнал змін: у підписі не виводимо простирадло «1.1: додано...;
   // 2.1: додано...; ...» — воно нечитабельне. Лише короткий рядок про час
@@ -275,8 +278,11 @@ export function formatKyivDayCaption(input: DayPostInput): string {
   }
   const text = build(body);
   if (visibleTextLen(text) <= 1024) return text;
-  // Останній запобіжник: без журналу й без обрізаних рядків.
-  return build(kept).slice(0, 1024);
+  // Останній запобіжник: без рядків графіка/журналу, але НІКОЛИ не ріжемо
+  // сирий HTML (це ламало Telegram 400 Unclosed end tag).
+  const fallback = build([]);
+  if (visibleTextLen(fallback) <= 1024) return fallback;
+  return title;
 }
 
 /**

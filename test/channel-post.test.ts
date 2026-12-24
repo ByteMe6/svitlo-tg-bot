@@ -425,4 +425,39 @@ describe('formatKyivDayCaption (photo+caption, ліміт 1024)', () => {
     expect(cap).toContain('Зміни о 12:26');
     expect(cap).not.toContain('додано ...;');
   });
+
+  it('регресія 23.12: підпис ніколи не ріже HTML посеред тега', async () => {
+    const { formatKyivDayCaption } = await import('../src/notify/channel-post.js');
+    // 60 груп з різними довгими розкладами — багато рядків blockquote,
+    // раніше fallback робив build(kept).slice(0, 1024) і ламав теги.
+    const ranges: Record<string, { start: string; end: string }[]> = {};
+    for (let i = 1; i <= 60; i++) {
+      const m = String(i).padStart(2, '0');
+      ranges[`${i}.1`] = [
+        { start: `${m}:00`, end: `${m}:30` },
+        { start: `0${i % 9}:15`, end: `1${i % 9}:45` },
+      ];
+    }
+    const cap = formatKyivDayCaption({
+      dateIso: '2026-12-23',
+      kind: 'today',
+      updatedAtHhmm: '19:19',
+      ranges,
+      changedGroups: ['1.1', '2.1'],
+      changeLog: [{ time: '19:19', text: 'дуже довгий текст змін '.repeat(50) }],
+    });
+    const visible = cap
+      .replace(/<[^>]*>/g, '')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&').length;
+    expect(visible).toBeLessThanOrEqual(1024);
+    // Кожен відкритий тег має бути закритий (без «обірваних» хвостів).
+    for (const tag of ['blockquote', 'b', 'i']) {
+      const opens = (cap.match(new RegExp(`<${tag}>`, 'g')) ?? []).length;
+      const closes = (cap.match(new RegExp(`</${tag}>`, 'g')) ?? []).length;
+      expect(closes, tag).toBe(opens);
+    }
+    expect(cap).not.toMatch(/<\/?(blockquote|b|i)$/);
+  });
 });

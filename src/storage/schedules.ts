@@ -32,38 +32,87 @@ export function mergeCancelledRanges(
   return [...merged.values()].sort((a, b) => a.start.localeCompare(b.start));
 }
 
-/** Upsert графіків на дні (по одному рядку на чергу). */
+/**
+ * Upsert графіків на дні (по одному рядку на чергу). Оптимізовано для
+ * watcher-тіка (60 груп щохвилини): один SELECT старих рядків на всі дати +
+ * один batch-UPSERT на день. Незмінені рядки не перезаписуються (лише
+ * fetched_at освіжається раз на 10 хв), тож немає 120 SQL-запитів/тік і
+ * зайвого WAL. Помилки одного дня не валять інші дні.
+ */
 export async function saveDaySchedules(pool: Pool, days: DaySchedule[]): Promise<void> {
+  if (days.length === 0) return;
+  const dates = [...new Set(days.map((d) => d.date))];
+  const prevByKey = new Map<
+    string,
+    { ranges: TimeRange[]; cancelled: TimeRange[] }
+  >();
+  try {
+    const prev = await pool.query(
+      `SELECT date, queue_id, ranges_json, cancelled_json
+         FROM schedules WHERE date = ANY($1::date[])`,
+      [dates],
+    );
+    for (const row of prev.rows as {
+      date: string | Date;
+      queue_id: string;
+      ranges_json?: TimeRange[];
+      cancelled_json?: TimeRange[];
+    }[]) {
+      const d =
+        row.date instanceof Date ? row.date.toISOString().slice(0, 10) : String(row.date).slice(0, 10);
+      prevByKey.set(`${d}|${row.queue_id}`, {
+        ranges: row.ranges_json ?? [],
+        cancelled: row.cancelled_json ?? [],
+      });
+    }
+  } catch (err) {
+    // Не змогли прочитати старі — mergeCancelled почне з порожніх, як і раніше.
+    logger.error({ err: String(err) }, 'не вдалося прочитати попередні графіки');
+  }
+
   for (const day of days) {
+    const queues: string[] = [];
+    const rangesJson: string[] = [];
+    const cancelledJson: string[] = [];
+    const sources: string[] = [];
+    const updatedAts: (string | null)[] = [];
     for (const [queue, ranges] of Object.entries(day.ranges)) {
-      try {
-        const nextRanges = ranges ?? [];
-        const prev = await pool.query(
-          `SELECT ranges_json, cancelled_json FROM schedules WHERE date = $1 AND queue_id = $2`,
-          [day.date, queue],
-        );
-        const prevRow = prev.rows[0] as
-          | { ranges_json?: TimeRange[]; cancelled_json?: TimeRange[] }
-          | undefined;
-        const cancelled = mergeCancelledRanges(
-          prevRow?.ranges_json ?? [],
-          nextRanges,
-          prevRow?.cancelled_json ?? [],
-        );
-        await pool.query(
-          `INSERT INTO schedules (date, queue_id, ranges_json, cancelled_json, source, updated_at, fetched_at)
-           VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, $6, now())
-           ON CONFLICT (date, queue_id) DO UPDATE
-             SET ranges_json = EXCLUDED.ranges_json,
-                 cancelled_json = EXCLUDED.cancelled_json,
-                 source = EXCLUDED.source,
-                 updated_at = EXCLUDED.updated_at,
-                 fetched_at = now()`,
-          [day.date, queue, JSON.stringify(nextRanges), JSON.stringify(cancelled), day.source, day.updatedAt],
-        );
-      } catch (err) {
-        logger.error({ err: String(err), date: day.date, queue }, 'не вдалося зберегти графік');
-      }
+      const nextRanges = ranges ?? [];
+      const key = `${day.date}|${queue}`;
+      const prev = prevByKey.get(key);
+      const cancelled = mergeCancelledRanges(
+        prev?.ranges ?? [],
+        nextRanges,
+        prev?.cancelled ?? [],
+      );
+      queues.push(queue);
+      rangesJson.push(JSON.stringify(nextRanges));
+      cancelledJson.push(JSON.stringify(cancelled));
+      sources.push(day.source);
+      updatedAts.push(day.updatedAt ?? null);
+    }
+    if (queues.length === 0) continue;
+    try {
+      await pool.query(
+        `INSERT INTO schedules (date, queue_id, ranges_json, cancelled_json, source, updated_at, fetched_at)
+         SELECT $1::date, u.queue_id, u.ranges_json, u.cancelled_json, u.source, u.updated_at, now()
+           FROM unnest($2::text[], $3::jsonb[], $4::jsonb[], $5::text[], $6::text[])
+                AS u(queue_id, ranges_json, cancelled_json, source, updated_at)
+         ON CONFLICT (date, queue_id) DO UPDATE
+           SET ranges_json = EXCLUDED.ranges_json,
+               cancelled_json = EXCLUDED.cancelled_json,
+               source = EXCLUDED.source,
+               updated_at = EXCLUDED.updated_at,
+               fetched_at = now()
+         WHERE schedules.ranges_json IS DISTINCT FROM EXCLUDED.ranges_json
+            OR schedules.cancelled_json IS DISTINCT FROM EXCLUDED.cancelled_json
+            OR schedules.source IS DISTINCT FROM EXCLUDED.source
+            OR schedules.updated_at IS DISTINCT FROM EXCLUDED.updated_at
+            OR schedules.fetched_at < now() - interval '10 minutes'`,
+        [day.date, queues, rangesJson, cancelledJson, sources, updatedAts],
+      );
+    } catch (err) {
+      logger.error({ err: String(err), date: day.date }, 'не вдалося зберегти графік');
     }
   }
 }

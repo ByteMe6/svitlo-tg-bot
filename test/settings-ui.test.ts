@@ -2,9 +2,9 @@
 // §9.10–9.10.3). Перевіряємо побайтову відповідність ТЗ і правила підписів.
 
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, type Settings } from '../src/bot/settings.js';
+import { DEFAULT_SETTINGS, loadSettings, type Settings } from '../src/bot/settings.js';
 import * as T from '../src/bot/texts.js';
-import { quietKb, remindersKb, settingsKb, viewKb } from '../src/bot/keyboards.js';
+import { quietKb, quietPickKb, remindersKb, settingsKb, viewKb } from '../src/bot/keyboards.js';
 
 type KbBtn = { text: string; callback_data?: string };
 type KbShape = { inline_keyboard: KbBtn[][] };
@@ -41,6 +41,35 @@ describe('тексти налаштувань (ТЗ §9.10–9.10.3)', () => {
     expect(T.fmtQuiet({ quietFrom: '00:00', quietTo: '06:00' })).toBe('00:00–06:00');
     expect(T.fmtQuiet({ quietFrom: '22:00', quietTo: '06:00' })).toBe('22:00–06:00');
     expect(T.fmtQuiet({ quietFrom: null, quietTo: null })).toBe('вимкнено');
+    expect(T.fmtQuiet({ quietFrom: '22:00', quietTo: null })).toBe('вимкнено');
+  });
+
+  it('loadSettings — валідація й нормалізація меж тихого режиму', () => {
+    expect(loadSettings({ quietFrom: '22:00', quietTo: '07:00' })).toMatchObject({
+      quietFrom: '22:00',
+      quietTo: '07:00',
+    });
+    // Часткові або невалідні значення → вимкнений режим (обидві null).
+    expect(loadSettings({ quietFrom: '22:00' })).toMatchObject({ quietFrom: null, quietTo: null });
+    expect(loadSettings({ quietFrom: '22:00', quietTo: null })).toMatchObject({
+      quietFrom: null,
+      quietTo: null,
+    });
+    expect(loadSettings({ quietFrom: '25:00', quietTo: '06:00' })).toMatchObject({
+      quietFrom: null,
+      quietTo: null,
+    });
+    expect(loadSettings({ quietFrom: '22:00', quietTo: '6:00' })).toMatchObject({
+      quietFrom: null,
+      quietTo: null,
+    });
+    // Без ключів у JSON — дефолт 00:00–06:00 (ТЗ §10.7).
+    expect(loadSettings({})).toMatchObject({ quietFrom: '00:00', quietTo: '06:00' });
+    // Явний null (користувач вимкнув) лишається вимкненим.
+    expect(loadSettings({ quietFrom: null, quietTo: null })).toMatchObject({
+      quietFrom: null,
+      quietTo: null,
+    });
   });
 
   it('fmtSoundMode — три значення (§9.10)', () => {
@@ -71,10 +100,23 @@ describe('тексти налаштувань (ТЗ §9.10–9.10.3)', () => {
 за 30 хв, щоб устигнути повернутися додому, і за 10 хв.`);
   });
 
-  it('QUIET_TEXT (§9.10.2) — побайтово з ТЗ', () => {
-    expect(T.QUIET_TEXT).toBe(`🌙 Тихий режим
+  it('quietText (§9.10.2) — поточний діапазон або «вимкнено»', () => {
+    expect(T.quietText(withSettings({ quietFrom: '22:00', quietTo: '06:00' }))).toBe(`🌙 Тихий режим
 
-У ці години сповіщення приходитимуть без звуку. Оберіть, з якої години:`);
+У ці години сповіщення приходитимуть без звуку. Оберіть, з якої і до якої
+години діє тихий режим.
+
+Зараз: 22:00–06:00`);
+    expect(T.quietText(withSettings({ quietFrom: null, quietTo: null }))).toContain('Зараз: вимкнено');
+    expect(T.quietText(DEFAULT_SETTINGS)).toContain('Зараз: 00:00–06:00');
+    expect(T.quietPickText('from', withSettings({ quietFrom: '22:00', quietTo: '06:00' }))).toBe(
+      `🌙 Тихий режим
+
+Оберіть годину, з якої починається тихий режим:
+
+Зараз: 22:00–06:00`,
+    );
+    expect(T.quietPickText('to', DEFAULT_SETTINGS)).toContain('коли тихий режим завершується');
   });
 
   it('viewText (§9.10.3) — приклади статичні, «Зараз:» — за виглядом', () => {
@@ -186,23 +228,51 @@ describe('сітки налаштувань (ТЗ §6.2–6.6)', () => {
     expect(off[2]![0]!.text).toBe('💡 У момент, коли світло має повернутися');
   });
 
-  it('quietKb (§6.5) — години-початок; «Вимкнути» лише коли увімкнено', () => {
-    const off = rows(quietKb(false));
-    expect(off).toHaveLength(2);
+  it('quietKb (§6.5) — «З/До», пресети, «Вимкнути» лише коли увімкнено', () => {
+    const offSettings = withSettings({ quietFrom: null, quietTo: null });
+    const off = rows(quietKb(offSettings));
+    expect(off).toHaveLength(3);
     expect(pairs(off[0]!)).toEqual([
-      ['20:00', 'quiet:20'],
-      ['21:00', 'quiet:21'],
-      ['22:00', 'quiet:22'],
-      ['23:00', 'quiet:23'],
-      ['00:00', 'quiet:0'],
-      ['01:00', 'quiet:1'],
+      ['З: —', 'quiet:pick:from'],
+      ['До: —', 'quiet:pick:to'],
     ]);
-    expect(pairs(off[1]!)).toEqual([['⬅️ Назад', 'set:back']]);
+    expect(pairs(off[1]!)).toEqual([
+      ['22:00–06:00', 'quiet:preset:22-6'],
+      ['23:00–07:00', 'quiet:preset:23-7'],
+      ['00:00–06:00', 'quiet:preset:0-6'],
+    ]);
+    expect(pairs(off[2]!)).toEqual([['⬅️ Назад', 'set:back']]);
 
-    const on = rows(quietKb(true));
-    expect(on).toHaveLength(3);
-    expect(pairs(on[1]!)).toEqual([['Вимкнути тихий режим', 'quiet:off']]);
-    expect(pairs(on[2]!)).toEqual([['⬅️ Назад', 'set:back']]);
+    // Дефолт 00:00–06:00 увімкнений → кнопка «Вимкнути» є.
+    expect(rows(quietKb(DEFAULT_SETTINGS))[0]![0]!.text).toBe('З: 00:00');
+
+    const on = rows(quietKb(withSettings({ quietFrom: '22:00', quietTo: '06:00' })));
+    expect(on).toHaveLength(4);
+    expect(pairs(on[0]!)).toEqual([
+      ['З: 22:00', 'quiet:pick:from'],
+      ['До: 06:00', 'quiet:pick:to'],
+    ]);
+    expect(pairs(on[1]!)).toEqual([
+      ['✅ 22:00–06:00', 'quiet:preset:22-6'],
+      ['23:00–07:00', 'quiet:preset:23-7'],
+      ['00:00–06:00', 'quiet:preset:0-6'],
+    ]);
+    expect(pairs(on[2]!)).toEqual([['Вимкнути тихий режим', 'quiet:off']]);
+    expect(pairs(on[3]!)).toEqual([['⬅️ Назад', 'set:back']]);
+  });
+
+  it('quietPickKb (§6.5) — сітка 24 годин по 6, ✅ на активній, назад на екран режиму', () => {
+    const kb = quietPickKb('from', 22);
+    const r = rows(kb);
+    expect(r).toHaveLength(5);
+    expect(r.slice(0, 4).every((row) => row.length === 6)).toBe(true);
+    expect(pairs(r[0]!)[0]).toEqual(['00:00', 'quiet:from:0']);
+    expect(pairs(r[3]!)).toContainEqual(['✅ 22:00', 'quiet:from:22']);
+    expect(pairs(r[4]!)).toEqual([['⬅️ Назад', 'set:quiet']]);
+
+    const to = rows(quietPickKb('to', null));
+    expect(to.slice(0, 4).flat().every((b) => !b.text.includes('✅'))).toBe(true);
+    expect(pairs(to[3]!)).toContainEqual(['23:00', 'quiet:to:23']);
   });
 
   it('viewKb (§6.6) — ✅ перед номером поточного вигляду, без «⬅️ Назад»', () => {

@@ -1022,3 +1022,58 @@ https://t.me/checkEnergy_Kyiv (бот — адмін з усіма правам�
   `group_morning` / `schedule_change`).
 - Перемикачі в налаштуваннях групи одразу застосовуються; час — кнопка
   `gset:time:<chatId>`.
+
+## Сповіщення, тихий режим, ранковий графік, швидкість (24.12.2026)
+
+### Єдина сутність сповіщень
+- `src/notify/schedule-notice.ts`: `ScheduleNotification` (HTML + опційна
+  PNG-картинка + клавіатура + silent), `buildScheduleNotification`,
+  `sendScheduleNotification` (єдиний шлях: sendMessage HTML / photo+caption
+  ≤1024 / photo + HTML окремо). HTML-хелпери для всіх текстів сповіщень.
+- `src/notify/image-cache.ts`: LRU на 32 PNG (для 1 ГБ сервера).
+- `src/notify/engine.ts`: усі сповіщення про графік переведено на сутність і
+  HTML; зміни в приваті/групах, ранковий і перше щоденне в групах мають
+  картинку (картка черги / денна діаграма). Нові заголовки картинок —
+  `IMG_TITLE_TODAY/TOMORROW` у texts.ts/texts-ru.ts (паритет).
+
+### Тихий режим будь-які години
+- `quietKb(s, lang)` — «З: HH:00»/«До: HH:00», пресети 22–06/23–07/00–06,
+  вимкнення; `quietPickKb` — сітка 24 годин; callback-и `quiet:pick:from|to`,
+  `quiet:from:<h>`, `quiet:to:<h>`, `quiet:preset:<from>-<to>`, сумісний
+  старий `quiet:<h>`.
+- `loadSettings`: валідація `HH:MM`; відсутні ключі → дефолт 00:00–06:00
+  (ТЗ §10.7), явний null/часткові → вимкнено.
+
+### Ранковий графік і тихий режим
+- `src/notify/quiet-window.ts` — `inQuietWindow` (ре-експорт з engine),
+  `isQuietForSettings`, `morningAction`.
+- Ранковий графік приватного чату надсилається з 06:00, щойно з'явився
+  графік на сьогодні (catch-up до 12:00); якщо тихий режим — не надсилає,
+  ставить `chat_state.morning_pending` і відправляє одразу після завершення
+  тихого режиму (навіть після 12:00). Тихий режим тепер коректно вимкнений
+  при null.
+
+### Діагностика сервера й виправлення
+- Сервер не перевантажений (load 0.35, bot 0.07% CPU/121 МБ, 0 OOM/429);
+  головне навантаження — `saveDaySchedules`: 60×SELECT+UPSERT щотіка
+  (~120 SQL, 155 тис. UPDATE, 143 МБ WAL за 13 год). Тепер один SELECT на
+  всі дати + batch-UPSERT на день; незмінені рядки не перезаписуються,
+  `fetched_at` освіжається раз на 10 хв. SQL перевірено на temp-таблиці
+  прод-БД.
+- Баг каналу: `formatKyivDayCaption` різав сирий HTML `.slice(0,1024)` →
+  400 `Unclosed end tag`, 281 повтор `editMessageMedia` 23.12. Тепер
+  обрізаються цілі рядки з урахуванням маркера, HTML не ріжеться ніколи;
+  регресійний тест `test/channel-post.test.ts`.
+- `handlers.ts`: пошук адреси (вулиця/будинок/група) використовує спільний
+  кешований `KyivDirectory` замість прямих HTTP-викликів (менше VPN і
+  блокування послідовного grammY).
+- `Watcher.scheduleNext`: extra-перевірки (+60с/+3хв) без jitter — прибрано
+  рідкісні тіки через 0.17с.
+- Діагностикою виявлено (не змінювали без рішення замовника): Yasno віддає
+  `EmergencyShutdowns` (60/60 today/tomorrow, slots=[]) і backup-поле
+  `attention` «графіки не діють»; `kyiv_backup` через це показує останній
+  відомий графік і логує warn щохвилини. Мапа: прогони завершені
+  (`pending=0`), у БД 78 971 адреса, 30 394 з групою (38.5%); останній фікс
+  `665876a` ще не запускався в Actions (`gh workflow run resolve-kyiv.yml`).
+- Верифікація: tsc --noEmit, vitest 382/382, npm run build — зелені;
+  деплой через push у master (CI).

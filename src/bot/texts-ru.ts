@@ -912,10 +912,35 @@ export function remindersText(s: Settings): string {
 за 30 мин, чтобы успеть вернуться домой, и за 10 мин.`;
 }
 
-/** §9.10.2: екран «🌙 Тихий режим». */
-export const QUIET_TEXT = `🌙 Тихий режим
+/** Заголовки PNG-картинок графіка (картка/денна діаграма). */
+export const IMG_TITLE_TODAY = 'График отключений на сегодня';
+export const IMG_TITLE_TOMORROW = 'График отключений на завтра';
 
-В эти часы уведомления будут приходить без звука. Выберите, с какого часа:`;
+/** §9.10.2: экран «🌙 Тихий режим» — показывает текущий диапазон. */
+export function quietText(s: Pick<Settings, 'quietFrom' | 'quietTo'>): string {
+  return `🌙 Тихий режим
+
+В эти часы уведомления будут приходить без звука. Выберите, с какого и до какого
+часа действует тихий режим.
+
+Сейчас: ${fmtQuiet(s)}`;
+}
+
+/** §9.10.2: экран выбора часа начала или окончания тихого режима. */
+export function quietPickText(
+  kind: 'from' | 'to',
+  s: Pick<Settings, 'quietFrom' | 'quietTo'>,
+): string {
+  const what =
+    kind === 'from'
+      ? 'Выберите час, с которого начинается тихий режим:'
+      : 'Выберите час, когда тихий режим заканчивается:';
+  return `🌙 Тихий режим
+
+${what}
+
+Сейчас: ${fmtQuiet(s)}`;
+}
 
 /**
  * §9.10.3: екран «🎨 Вид графика». Приклади трьох виглядів — статичний
@@ -1258,6 +1283,8 @@ export const LANG_BTN = '🌐 Мова / Язык';
 export const BACK_BTN = '⬅️ Назад';
 export const UNIT_MIN = 'мин';
 export const QUIET_OFF_BTN = 'Выключить тихий режим';
+export const QUIET_FROM_LABEL = 'С';
+export const QUIET_TO_LABEL = 'До';
 
 // --- §6.2: підписи кнопок сітки налаштувань ---------------------------------------
 export const SET_QUEUES = '⚙️ Мои очереди';

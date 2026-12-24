@@ -408,22 +408,69 @@ export function remindersKb(s: Settings, lang: 'uk' | 'ru' = 'uk'): InlineKeyboa
   return kb;
 }
 
+/** Тип межі тихого режиму для екранів вибору години. */
+export type QuietPickKind = 'from' | 'to';
+
+/** Пресети тихого режиму: [година-з, година-до]. */
+export const QUIET_PRESETS: readonly [number, number][] = [
+  [22, 6],
+  [23, 7],
+  [0, 6],
+];
+
 /**
- * §6.5: екран «🌙 Тихий режим». Показані години — ПОЧАТОК (кінець завжди
- * 06:00). `Вимкнути тихий режим` — лише коли режим увімкнено.
+ * §6.5: головний екран «🌙 Тихий режим». Окремо «З: …» і «До: …» (будь-яка
+ * година 00–23), пресети та «Вимкнути тихий режим» (лише коли увімкнено).
  */
-export function quietKb(enabled: boolean, lang: 'uk' | 'ru' = 'uk'): InlineKeyboard {
+export function quietKb(
+  s: Pick<Settings, 'quietFrom' | 'quietTo'>,
+  lang: 'uk' | 'ru' = 'uk',
+): InlineKeyboard {
   const t = getT(lang);
-  const hours = [20, 21, 22, 23, 0, 1];
-  const kb = new InlineKeyboard();
-  hours.forEach((h, i) => {
-    kb.text(`${String(h).padStart(2, '0')}:00`, `quiet:${h}`);
-    if (i === hours.length - 1) kb.row();
-  });
+  const enabled = s.quietFrom !== null && s.quietTo !== null;
+  const kb = new InlineKeyboard()
+    .text(
+      `${t.QUIET_FROM_LABEL}: ${s.quietFrom ?? '—'}`,
+      'quiet:pick:from',
+    )
+    .text(
+      `${t.QUIET_TO_LABEL}: ${s.quietTo ?? '—'}`,
+      'quiet:pick:to',
+    )
+    .row();
+  for (const [fromH, toH] of QUIET_PRESETS) {
+    const from = `${String(fromH).padStart(2, '0')}:00`;
+    const to = `${String(toH).padStart(2, '0')}:00`;
+    const active = s.quietFrom === from && s.quietTo === to;
+    const label = `${from}–${to}`;
+    kb.text(active ? `✅ ${label}` : label, `quiet:preset:${fromH}-${toH}`);
+  }
+  kb.row();
   if (enabled) {
     kb.text(t.QUIET_OFF_BTN, 'quiet:off').row();
   }
   kb.text(t.BACK_BTN, 'set:back');
+  return kb;
+}
+
+/**
+ * §6.5: сітка 24 годин по 6 у рядку для вибору межі тихого режиму.
+ * Активна (поточна) година позначена `✅`; вибір повертає на екран режиму.
+ */
+export function quietPickKb(
+  kind: QuietPickKind,
+  activeHour: number | null,
+  lang: 'uk' | 'ru' = 'uk',
+): InlineKeyboard {
+  const t = getT(lang);
+  const prefix = kind === 'from' ? 'quiet:from' : 'quiet:to';
+  const kb = new InlineKeyboard();
+  for (let h = 0; h < 24; h++) {
+    const hh = `${String(h).padStart(2, '0')}:00`;
+    kb.text(h === activeHour ? `✅ ${hh}` : hh, `${prefix}:${h}`);
+    if (h % 6 === 5) kb.row();
+  }
+  kb.text(t.BACK_BTN, 'set:quiet');
   return kb;
 }
 

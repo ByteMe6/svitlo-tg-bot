@@ -131,6 +131,7 @@ import {
   pickKb,
   queueGridKb,
   quietKb,
+  quietPickKb,
   remindersKb,
   savedLabelKb,
   settingsKb,
@@ -422,7 +423,9 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const t = getT(await langOf(ctx));
     let ref;
     try {
-      ref = await fetchKyivGroup(streetId, h.id, { timeoutMs: KYIV_TIMEOUT_MS });
+      ref = kyivDirectory
+        ? await kyivDirectory.group(streetId, h.id)
+        : await fetchKyivGroup(streetId, h.id, { timeoutMs: KYIV_TIMEOUT_MS });
     } catch (err) {
       logger.warn({ err: String(err), streetId, houseId: h.id }, 'kyiv group API error');
       await setState(pool, ctx.from!.id, null);
@@ -494,7 +497,9 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const house = (m?.[2] ?? '').trim();
     let streets: KyivAddressItem[];
     try {
-      streets = await fetchKyivStreets(query, { timeoutMs: KYIV_TIMEOUT_MS });
+      streets = kyivDirectory
+        ? await kyivDirectory.streets(query)
+        : await fetchKyivStreets(query, { timeoutMs: KYIV_TIMEOUT_MS });
     } catch (err) {
       logger.warn({ err: String(err), query }, 'kyiv streets API error');
       await reply(ctx, t.KYIV_API_ERROR);
@@ -532,7 +537,9 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     const t = getT(await langOf(ctx));
     let houses: KyivAddressItem[];
     try {
-      houses = await fetchKyivHouses(streetId, query, { timeoutMs: KYIV_TIMEOUT_MS });
+      houses = kyivDirectory
+        ? await kyivDirectory.houses(streetId, query)
+        : await fetchKyivHouses(streetId, query, { timeoutMs: KYIV_TIMEOUT_MS });
     } catch (err) {
       logger.warn({ err: String(err), streetId, query }, 'kyiv houses API error');
       await reply(ctx, t.KYIV_API_ERROR);
@@ -1599,6 +1606,33 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     });
   }
 
+  /** §6.5: екран тихого режиму або (pick) — сітка вибору межі 00–23. */
+  async function showQuietScreen(
+    ctx: Context,
+    userId: number,
+    pick?: 'from' | 'to',
+  ): Promise<void> {
+    const user = await getUser(pool, userId);
+    const settings = loadSettings(user?.settings);
+    const lang = settings.lang ?? 'uk';
+    const t = getT(lang);
+    if (pick) {
+      const cur = pick === 'from' ? settings.quietFrom : settings.quietTo;
+      const active = cur ? Number(cur.slice(0, 2)) : NaN;
+      await safeEdit(ctx, t.quietPickText(pick, settings), {
+        reply_markup: quietPickKb(
+          pick,
+          Number.isInteger(active) ? active : null,
+          lang,
+        ),
+      });
+      return;
+    }
+    await safeEdit(ctx, t.quietText(settings), {
+      reply_markup: quietKb(settings, lang),
+    });
+  }
+
   // Рішення №5.3: у чаті розробника (FEEDBACK_CHAT_ID) reply на копію
   // фідбеку — надсилаємо текст користувачу, який його написав.
   bot.on('message:text', async (ctx, next) => {
@@ -2078,9 +2112,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
           return;
         case 'quiet':
           await answer();
-          await safeEdit(ctx, t.QUIET_TEXT, {
-            reply_markup: quietKb(settings.quietFrom !== null, settings.lang ?? 'uk'),
-          });
+          await showQuietScreen(ctx, userId);
           return;
         case 'view':
           await answer();
@@ -2215,22 +2247,67 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       return;
     }
 
-    // §6.5: години — ПОЧАТОК тихого режиму (кінець завжди 06:00). Вибір
-    // години зберігає й повертає на екран налаштувань (§6.2).
+    // §6.5: тихий режим — окремий вибір меж «З» і «До» (будь-яка година
+    // 00–23), пресети, вимкнення. Старі `quiet:<h>` лишаємо сумісними
+    // (початок h:00, кінець 06:00). Вибір повертає на екран тихого режиму.
     if (data.startsWith('quiet:')) {
-      const arg = data.slice(6);
+      const arg = data.slice('quiet:'.length);
+      const user = await getUser(pool, userId);
+      const settings = loadSettings(user?.settings);
+      const hh = (h: number) => `${String(h).padStart(2, '0')}:00`;
+      const validHour = (h: number) => Number.isInteger(h) && h >= 0 && h <= 23;
       if (arg === 'off') {
         await patchSettings(pool, userId, { quietFrom: null, quietTo: null });
-      } else {
-        const h = Number(arg);
-        if (!Number.isInteger(h) || h < 0 || h > 23) return answer();
-        await patchSettings(pool, userId, {
-          quietFrom: `${String(h).padStart(2, '0')}:00`,
-          quietTo: '06:00',
-        });
+        await answer();
+        await showQuietScreen(ctx, userId);
+        return;
       }
+      if (arg === 'pick:from' || arg === 'pick:to') {
+        await answer();
+        await showQuietScreen(ctx, userId, arg === 'pick:from' ? 'from' : 'to');
+        return;
+      }
+      if (arg.startsWith('preset:')) {
+        const m = /^(\d{1,2})-(\d{1,2})$/.exec(arg.slice('preset:'.length));
+        const fromH = m ? Number(m[1]) : NaN;
+        const toH = m ? Number(m[2]) : NaN;
+        if (!validHour(fromH) || !validHour(toH)) return answer();
+        await patchSettings(pool, userId, {
+          quietFrom: hh(fromH),
+          quietTo: hh(toH),
+        });
+        await answer();
+        await showQuietScreen(ctx, userId);
+        return;
+      }
+      if (arg.startsWith('from:') || arg.startsWith('to:')) {
+        const [which, rawH] = arg.split(':');
+        const h = Number(rawH);
+        if (!validHour(h)) return answer();
+        if (which === 'from') {
+          await patchSettings(pool, userId, {
+            quietFrom: hh(h),
+            quietTo: settings.quietTo ?? '06:00',
+          });
+        } else {
+          await patchSettings(pool, userId, {
+            quietFrom: settings.quietFrom ?? '22:00',
+            quietTo: hh(h),
+          });
+        }
+        await answer();
+        await showQuietScreen(ctx, userId);
+        return;
+      }
+      // Сумісність зі старим форматом `quiet:<h>` — початок, кінець 06:00.
+      const h = Number(arg);
+      if (!validHour(h)) return answer();
+      await patchSettings(pool, userId, {
+        quietFrom: hh(h),
+        quietTo: '06:00',
+      });
       await answer();
-      await redrawSettings(ctx, userId);
+      await showQuietScreen(ctx, userId);
       return;
     }
 
