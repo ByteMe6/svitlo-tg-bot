@@ -1082,10 +1082,12 @@ https://t.me/checkEnergy_Kyiv (бот — адмін з усіма правам�
   db 5с→30с, bot/site 30с→60с; `kyiv_yasno` warn не частіше 1/5хв.
 - **Карта: прогони 8 шарів і збір адрес.** Workflow `resolve-kyiv.yml`
   (dispatch 51378525811, success 27 хв 11 с) обробив усі 62 248 унікальних
-  OSM-адрес: 8 runner'ів (crc32(street)%8), кожен вів checkpoint
-  `shard-i.jsonl` і `shard-i.json`; merge зібрав `kyiv-groups.json`:
-  23 424 resolved, 38 824 notFound, pending 0, 1 392 вулиці — у
-  `map-groups` і `data/kyiv-groups.json` (master `cd767dd`).
+  OSM-адрес: 8 runner'ів обробили вхід і публікували артефакти `shard-0…7`;
+  merge зібрав `kyiv-groups.json`: 23 424 resolved, 38 824 notFound,
+  pending 0, 1 392 вулиці — у `data/kyiv-groups.json` (master `cd767dd`).
+  Робочі гілки `map-state-*`/`map-groups` прибрано; workflow тепер
+  безгілковий (стан шардів тимчасовий, результати — артефакти, merge
+  оновлює `data/kyiv-groups.json` у master).
   Додано режим `scripts/kyiv-map-build.ts --import-groups <file>` (матчинг
   за нормалізованими street/house як у resolve-groups.py, оновлює лише
   `group_key=''`): імпортовано 310 раніше невідомих адрес, 0 конфліктів;

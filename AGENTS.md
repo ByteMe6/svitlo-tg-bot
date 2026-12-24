@@ -58,9 +58,11 @@ npm run build                         # production-збірка
   - решта (`fetchKyivSchedule`) — фолбек `direct → WireGuard → r.jina.ai`,
     а графік у watcher ще має `kyiv_backup` (GitHub JSON);
   - **масовий резолв адрес не запускати з сервера** (ні напряму, ні через
-    VPN) — це робить GitHub Actions workflow `resolve-kyiv.yml` (8 шарів
-    на окремих runner-IP, стан у гілках `map-state-0…7`, результат —
-    `kyiv-groups.json` у гілці `map-groups` і артефакті `kyiv-groups`).
+    VPN) — це робить GitHub Actions workflow `resolve-kyiv.yml` (8 шардів
+    на окремих runner-IP; стан — тимчасовий у runner, результати шардів —
+    артефакти `shard-0…7`; merge оновлює `data/kyiv-groups.json` у
+    `master` і викладає повний `kyiv-groups.json` в артефакт
+    `kyiv-groups`; робочих гілок немає).
     Скрипт: `scripts/resolve-groups.py`, вхід `data/kyiv-addresses.json.gz`;
     запускати вручну: `gh workflow run resolve-kyiv.yml`.
   - Імпорт результатів у БД мапи (без мережі):
