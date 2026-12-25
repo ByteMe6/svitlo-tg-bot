@@ -52,6 +52,7 @@ _STREET_WORDS = [
 ]
 _STREET_RE = re.compile(r"(^|\s)(?:" + "|".join(_STREET_WORDS) + r")(?=\s|$)", re.IGNORECASE)
 _APOSTROPHES = re.compile(r"[’‘`'ʼʹ]")
+_QUOTES = re.compile(r"[«»\"“”„]")
 _STREET_TYPE_MAP = {
     "вулиця": "вул", "вулиц": "вул", "вул": "вул", "улица": "вул", "ул": "вул",
     "проспект": "просп", "просп": "просп", "пр-т": "просп",
@@ -80,6 +81,7 @@ def street_type(s: str) -> str | None:
 
 def norm_street(s: str) -> str:
     out = _APOSTROPHES.sub("", s.lower())
+    out = _QUOTES.sub(" ", out)
     out = out.replace(".", " ").replace("№", " ").replace(",", " ")
     while True:
         nxt = _STREET_RE.sub(r"\1 ", out)
@@ -91,13 +93,38 @@ def norm_street(s: str) -> str:
     return re.sub(r"\s+", " ", out).strip()
 
 
+def _street_with_apostrophe(s: str) -> str:
+    """Варіант запиту з канонічним апострофом DTEK (кар’єрна, лук’яненка)."""
+    out = _APOSTROPHES.sub("’", s.lower())
+    out = _QUOTES.sub(" ", out)
+    out = out.replace(".", " ").replace("№", " ").replace(",", " ")
+    while True:
+        nxt = _STREET_RE.sub(r"\1 ", out)
+        if nxt == out:
+            break
+        out = nxt
+    return re.sub(r"\s+", " ", out).strip()
+
+
 def norm_house(s: str) -> str:
     out = _APOSTROPHES.sub("", s.lower())
     out = re.sub(r"\s+", "", out).replace(".", "").replace(",", "")
     out = re.sub(r"(корпус|корп|кор)", "к", out)
-    out = out.replace("-", "")
+    # Дефіс перед літерою (13-А → 13а) прибираємо, а перед цифрою
+    # (4 к1-10, де це номер приміщення/діапазон) лишаємо.
+    out = re.sub(r"-(?=[а-яa-z])", "", out)
     # 4/к1 → 4к1; 12/А → 12а, але дріб 1/2 лишаємо 1/2
     out = re.sub(r"/(?=[а-яa-zк])", "", out)
+    return out
+
+
+def house_aliases(h: str):
+    """Канонічні варіанти будинку: 4 к1-10 → [4к1-10, 4к1]."""
+    base = norm_house(h)
+    out = [base]
+    m = re.match(r"^(.*к\d+)-\d+$", base)
+    if m and m.group(1) not in out:
+        out.append(m.group(1))
     return out
 
 
@@ -115,18 +142,31 @@ def street_queries(street: str):
     raw = street.strip()
     if raw and raw != base:
         add(raw)
+    if _APOSTROPHES.search(raw):
+        apos = _street_with_apostrophe(raw)
+        add(apos)
+        add(" ".join(reversed(apos.split())))
 
     # Зворотний порядок слів: «Володимира Івасюка» → «Івасюка Володимира».
     tokens = base.split()
     if len(tokens) > 1:
         add(" ".join(reversed(tokens)))
-    # Запит по найдовшому значущому токену (прізвище) — API шукає за ним.
-    if len(tokens) > 1:
+    # Запит по найдовшому значущому токену (прізвище/частина дефісного імені) —
+    # API шукає за ним (напр. «Квітки-Основ’яненка» → «квітки»).
+    if tokens:
+        expanded = []
+        for t in tokens:
+            expanded.append(t)
+            if "-" in t:
+                expanded.extend(p for p in t.split("-") if p)
         significant = sorted(
-            (t for t in tokens if len(t) >= 4 and t not in _SERVICE_WORDS),
+            (
+                t for t in expanded
+                if len(t) >= 4 and t not in _SERVICE_WORDS and any(ch.isalpha() for ch in t)
+            ),
             key=lambda t: (-len(t), t),
-        )[:2]
-        for t in significant:
+        )
+        for t in significant[:3]:
             add(t)
         # Прізвище + ім'я без службових слів («Академіка Заболотного» → «Заболотного»).
         if len(tokens) > 1 and any(t in _SERVICE_WORDS for t in tokens):
@@ -166,10 +206,13 @@ def house_queries(h: str):
     add(raw)
     add(compact)
     add(re.sub(r"[\s\-–—.,]+", "", raw))
-    # 4к1 ↔ 4/к1; 12а ↔ 12-А
-    m = re.match(r"^(\d+)(к.*)$", compact)
-    if m:
-        add(f"{m.group(1)}/{m.group(2)}")
+    aliases = house_aliases(h)
+    for a in aliases:
+        add(a)
+        # 4к1 ↔ 4/к1; 12а ↔ 12-А
+        m = re.match(r"^(\d+)(к.*)$", a)
+        if m:
+            add(f"{m.group(1)}/{m.group(2)}")
     if re.match(r"^\d+[а-яa-z]$", compact):
         add(compact[:-1] + "-" + compact[-1].upper())
     return out
@@ -235,11 +278,11 @@ def pick_streets(items, osm_street: str):
 
 def pick_house(items, osm_house: str):
     """Точний збіг будинку за канонічним номером (без небезпечного prefix)."""
-    target = norm_house(osm_house)
-    if not target:
+    targets = set(house_aliases(osm_house))
+    if not targets:
         return None
     for it in items:
-        if norm_house(str(it.get("value", ""))) == target:
+        if norm_house(str(it.get("value", ""))) in targets:
             return it
     return None
 
