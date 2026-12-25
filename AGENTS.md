@@ -63,8 +63,11 @@ npm run build                         # production-збірка
     артефакти `shard-0…7`; merge оновлює `data/kyiv-groups.json` у
     `master` і викладає повний `kyiv-groups.json` в артефакт
     `kyiv-groups`; робочих гілок немає).
-    Скрипт: `scripts/resolve-groups.py`, вхід `data/kyiv-addresses.json.gz`;
-    запускати вручну: `gh workflow run resolve-kyiv.yml`.
+    Скрипт: `scripts/resolve-groups.py`, вхід
+    `data/kyiv-addresses-city.json.gz` (42 567 унікальних адрес у межах
+    полігону Києва; передмістя відсіяно; повний OSM-список лишається в
+    `data/kyiv-addresses.json.gz`); запускати вручну:
+    `gh workflow run resolve-kyiv.yml`.
   - Імпорт результатів у БД мапи (без мережі):
     `./node_modules/.bin/tsx scripts/kyiv-map-build.ts --import-groups data/kyiv-groups.json`
     (оновлює `kyiv_address.group_key` лише там, де `group_key=''`).

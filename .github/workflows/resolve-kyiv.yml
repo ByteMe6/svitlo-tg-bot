@@ -1,10 +1,12 @@
 name: Resolve Kyiv address groups
 
 # Автономний резолв адрес Києва → черги Ясно/ДТЕК у JSON.
-# 8 шардів (окремі runner-и зі своїми IP) обробляють адреси, яких ще немає
-# в data/kyiv-groups.json; кожен публікує артефакт shard-<i>. Merge збирає
-# всі артефакти в data/kyiv-groups.json у master (без робочих гілок) і
-# викладає повний kyiv-groups.json в артефакт kyiv-groups.
+# Вхід — лише адреси в межах полігону Києва (data/kyiv-addresses-city.json.gz,
+# 42 567 унікальних адрес; передмістя з OSM-екстракта відсіяно). 8 шардів
+# (окремі runner-и зі своїми IP) обробляють адреси, яких ще немає в
+# data/kyiv-groups.json; кожен публікує артефакт shard-<i> (JSON). Merge
+# збирає всі артефакти в data/kyiv-groups.json у master (без робочих гілок)
+# і викладає повний kyiv-groups.json в артефакт kyiv-groups.
 #
 # Повторний запуск автоматично перепитує всі ще не знайдені адреси
 # (--existing зберігає вже знайдене), тож покращення матчингу одразу
@@ -49,7 +51,7 @@ jobs:
           set -euo pipefail
           STATE_DIR="$RUNNER_TEMP/state-${{ matrix.shard }}"
           mkdir -p "$STATE_DIR"
-          ARGS="--addresses data/kyiv-addresses.json.gz --existing data/kyiv-groups.json --checkpoint ${STATE_DIR}/shard-${{ matrix.shard }}.jsonl --out ${STATE_DIR}/shard-${{ matrix.shard }}.json --shard ${{ matrix.shard }}/8 --rate ${RATE} --time-budget 18000"
+          ARGS="--addresses data/kyiv-addresses-city.json.gz --existing data/kyiv-groups.json --checkpoint ${STATE_DIR}/shard-${{ matrix.shard }}.jsonl --out ${STATE_DIR}/shard-${{ matrix.shard }}.json --shard ${{ matrix.shard }}/8 --rate ${RATE} --time-budget 18000"
           if [ "${LIMIT}" != "0" ]; then ARGS="${ARGS} --limit ${LIMIT}"; fi
           python3 scripts/resolve-groups.py ${ARGS}
 
@@ -101,7 +103,7 @@ jobs:
           for st in list(merged):
               merged[st] = dict(sorted(merged[st].items()))
           merged = dict(sorted(merged.items()))
-          with gzip.open('data/kyiv-addresses.json.gz', 'rt', encoding='utf-8') as f:
+          with gzip.open('data/kyiv-addresses-city.json.gz', 'rt', encoding='utf-8') as f:
               total = len({(str(a[0]), str(a[1])) for a in json.load(f)})
           resolved = sum(len(h) for h in merged.values())
           not_found = max(0, total - resolved)
