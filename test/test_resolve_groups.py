@@ -131,5 +131,53 @@ class ExactAlternativeStreetTest(unittest.TestCase):
         self.assertEqual([x['id'] for x in resolver.exact_street_matches(items, 'вулиця Лесі Українки')], [2])
 
 
+class ShortenedStreetTest(unittest.TestCase):
+    def test_accepts_unique_name_only_with_equal_type(self):
+        addresses = [('провулок Йова Борецького', '2')]
+        unique = resolver.unique_city_street_cores(addresses)
+        candidates = [
+            {'id': 1, 'value': 'пров. Борецького'},
+            {'id': 2, 'value': 'вул. Борецького'},
+            {'id': 3, 'value': 'пров. Борецького Петра'},
+        ]
+        matches = resolver.shortened_street_matches(candidates, addresses[0][0], unique)
+        self.assertEqual([x['id'] for x in matches], [1])
+
+    def test_rejects_ambiguous_city_street_names(self):
+        addresses = [('вулиця Лесі Українки', '1'), ('вулиця Івана Українки', '2')]
+        unique = resolver.unique_city_street_cores(addresses)
+        candidates = [{'id': 1, 'value': 'вул. Українки'}]
+        self.assertEqual(resolver.shortened_street_matches(candidates, addresses[0][0], unique), [])
+
+    def test_unrecognized_missing_name_is_not_inferred(self):
+        addresses = [('вулиця Іншого Прізвища', '1')]
+        unique = resolver.unique_city_street_cores(addresses)
+        self.assertEqual(resolver.shortened_street_matches(
+            [{'id': 1, 'value': 'вул. Прізвища'}], addresses[0][0], unique,
+        ), [])
+
+    def test_finds_house_on_unique_short_name_after_first_street_misses(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'result.json'
+            argv = ['resolve-groups.py', '--checkpoint', str(Path(directory) / 'state.jsonl'),
+                    '--out', str(output)]
+
+            def streets(query):
+                return ([{'id': 1, 'value': 'пров. Йова'}] if query == 'йова борецького'
+                        else [{'id': 2, 'value': 'пров. Борецького'}])
+
+            def houses(street_id, query):
+                return [{'id': 8, 'value': '2'}] if street_id == 2 else []
+
+            with patch('sys.argv', argv), \
+                 patch.object(resolver, 'load_addresses', return_value=[('провулок Йова Борецького', '2')]), \
+                 patch.object(resolver.Api, 'streets', side_effect=streets), \
+                 patch.object(resolver.Api, 'houses', side_effect=houses), \
+                 patch.object(resolver.Api, 'group', return_value='5.1'):
+                resolver.main()
+            result = json.loads(output.read_text(encoding='utf-8'))
+            self.assertEqual(result['addresses'], {'провулок Йова Борецького': {'2': '5.1'}})
+
+
 if __name__ == '__main__':
     unittest.main()

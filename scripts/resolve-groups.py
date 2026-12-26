@@ -67,7 +67,7 @@ _STREET_TYPE_MAP = {
 _SERVICE_WORDS = {
     "академіка", "митрополита", "павла", "івана", "лесі", "володимира",
     "сергія", "валерія", "наталії", "данила", "олеся", "петра", "ярослава",
-    "богдана", "генерала", "маршала", "князя", "святого", "сімї", "симона",
+    "богдана", "генерала", "маршала", "князя", "святого", "сімї", "симона", "йова",
 }
 
 
@@ -297,6 +297,36 @@ def exact_street_matches(items, osm_street: str):
             if item.get('id') is not None
             and street_type(str(item.get('value', ''))) == target_type
             and collections.Counter(street_match_tokens(str(item.get('value', '')))) == target_tokens]
+
+
+def street_core(street: str):
+    kind = street_type(street)
+    tokens = street_match_tokens(street)
+    core = tuple(sorted(token for token in tokens if token not in _SERVICE_WORDS))
+    if not kind or not core:
+        return None
+    return kind, core
+
+
+def unique_city_street_cores(addresses):
+    names = collections.defaultdict(set)
+    for street in {street for street, _house in addresses}:
+        core = street_core(street)
+        if core:
+            names[core].add(tuple(sorted(street_match_tokens(street))))
+    return {core for core, full_names in names.items() if len(full_names) == 1}
+
+
+def shortened_street_matches(items, osm_street: str, unique_cores):
+    """Скорочення імені допустиме лише для єдиного такого найменування в OSM."""
+    core = street_core(osm_street)
+    target_tokens = tuple(sorted(street_match_tokens(osm_street)))
+    if not core or core not in unique_cores or target_tokens == core[1]:
+        return []
+    return [item for item in items
+            if item.get('id') is not None
+            and street_type(str(item.get('value', ''))) == core[0]
+            and tuple(sorted(street_match_tokens(str(item.get('value', ''))))) == core[1]]
 
 
 def resolve_house_group(api, streets, house):
@@ -558,6 +588,7 @@ def main():
         sys.exit(2)
 
     all_addresses = load_addresses(args.addresses)
+    unique_cores = unique_city_street_cores(all_addresses)
     if shard_n > 1:
         addresses = [
             (s, h) for (s, h) in all_addresses
@@ -635,12 +666,17 @@ def main():
                     if not group:
                         if alternative_streets is None:
                             exact = {item['id']: item for item in exact_street_matches(first_items, street)}
+                            shortened = {item['id']: item for item in shortened_street_matches(first_items, street, unique_cores)}
                             for query in queries[matched_at + 1:]:
-                                for item in exact_street_matches(api.streets(query), street):
+                                items = api.streets(query)
+                                for item in exact_street_matches(items, street):
                                     exact[item['id']] = item
+                                for item in shortened_street_matches(items, street, unique_cores):
+                                    shortened[item['id']] = item
                             initial_ids = {item.get('id') for item in dtek_streets}
-                            alternative_streets = [item for sid, item in exact.items()
-                                                   if sid not in initial_ids] if len(exact) == 1 else []
+                            candidates = exact if exact else shortened
+                            alternative_streets = [item for sid, item in candidates.items()
+                                                   if sid not in initial_ids] if len(candidates) == 1 else []
                         group = resolve_house_group(api, alternative_streets, house)
                 except BlockedError:
                     blocked = True
