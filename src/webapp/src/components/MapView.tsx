@@ -21,6 +21,7 @@ import {
 import { getDict, type Lang } from '../i18n';
 import { hapticSelection, hapticNotify, webApp } from '../tg';
 import { hhmmToMin, minToHhmm, kyivMinuteOfDay } from '../time';
+import { visibleMapPoints } from './visible-map-points';
 
 /** Швидкість програвання: крок 5 хв кожні 150 мс. */
 const PLAY_TICK_MS = 150;
@@ -117,6 +118,7 @@ export default function MapView({ lang, botUsername }: Props) {
   const [schedule, setSchedule] = useState<ScheduleData | null>(null);
   const [points, setPoints] = useState<Map<string, MapPoint>>(() => new Map());
   const [pointsVersion, setPointsVersion] = useState(0);
+  const [viewportVersion, setViewportVersion] = useState(0);
   const [loadError, setLoadError] = useState(false);
   const [loadingTiles, setLoadingTiles] = useState(false);
 
@@ -302,7 +304,10 @@ export default function MapView({ lang, botUsername }: Props) {
   useEffect(() => {
     if (!meta || !mapRef.current) return;
     const map = mapRef.current;
-    const onMove = () => void loadVisibleTiles();
+    const onMove = () => {
+      setViewportVersion((v) => v + 1);
+      void loadVisibleTiles();
+    };
     map.on('moveend', onMove);
     map.on('zoomend', onMove);
     void loadVisibleTiles();
@@ -467,14 +472,15 @@ export default function MapView({ lang, botUsername }: Props) {
     if (points.size === 0) return;
     const zoom = map.getZoom();
     const radius = zoom >= 16 ? 7 : zoom >= 14 ? 5.5 : zoom >= 12 ? 4 : 3;
-    let drawn = 0;
-    for (const p of points.values()) {
-      if (drawn >= MAX_MARKERS) break;
-      if (!hasValidCoordinates(p.lat, p.lng)) continue;
+    const bounds = map.getBounds().pad(0.1);
+    const visible = visibleMapPoints(
+      points.values(),
+      (lat, lng) => bounds.contains([lat, lng]),
+      selected?.id,
+      MAX_MARKERS,
+    );
+    for (const p of visible) {
       const isSel = selected?.id === p.id;
-      // Сірі точки з невідомою групою масово не малюємо — лише обрану
-      // (знайдену пошуком) адресу, щоб людина бачила свій будинок на карті.
-      if (!p.group && !isSel) continue;
       const ranges = p.group ? rangesOf(p.group) : [];
       const cls = outageAt(ranges, mapMinute) ? 'out' : 'power';
       const color = !p.group ? '#94a3b8' : cls === 'out' ? '#ef4444' : '#22c55e';
@@ -493,9 +499,8 @@ export default function MapView({ lang, botUsername }: Props) {
         setPlaying(false);
       });
       marker.addTo(layer);
-      drawn++;
     }
-  }, [points, mapMinute, selected, rangesOf]);
+  }, [points, mapMinute, selected, rangesOf, viewportVersion]);
 
   const selectedStatus = selected ? statusOf(selected.group, minute) : null;
   const selectedRanges = selected?.group ? rangesOf(selected.group) : [];
