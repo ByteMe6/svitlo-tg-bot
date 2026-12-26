@@ -1,0 +1,17 @@
+name: Audit Kyiv address matching
+
+on:
+  workflow_dispatch:
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check a sample of unresolved addresses
+        run: python3 scripts/audit_kyiv.py --shard ${{ matrix.shard }} --shards 4 --limit 20 --rate 3
