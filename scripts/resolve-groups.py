@@ -287,6 +287,35 @@ def pick_streets(items, osm_street: str):
     return out
 
 
+def exact_street_matches(items, osm_street: str):
+    """Лише повний збіг назви й типу; однакові назви з різними ID не зливаємо."""
+    target_type = street_type(osm_street)
+    if not target_type:
+        return []
+    target_tokens = collections.Counter(street_match_tokens(osm_street))
+    return [item for item in items
+            if item.get('id') is not None
+            and street_type(str(item.get('value', ''))) == target_type
+            and collections.Counter(street_match_tokens(str(item.get('value', '')))) == target_tokens]
+
+
+def resolve_house_group(api, streets, house):
+    for street in streets:
+        sid = int(street['id'])
+        seen_ids = set()
+        for query in house_queries(house):
+            items = api.houses(sid, query)
+            fresh = [item for item in items if item.get('id') not in seen_ids]
+            seen_ids.update(item.get('id') for item in items)
+            match = pick_house(fresh, house)
+            if match:
+                group = api.group(sid, int(match['id']))
+                if group:
+                    return group
+                break
+    return None
+
+
 def pick_house(items, osm_house: str):
     """Точний збіг будинку за канонічним номером (без небезпечного prefix)."""
     targets = set(house_aliases(osm_house))
@@ -576,10 +605,14 @@ def main():
                 break
             try:
                 dtek_streets = []
-                for q in street_queries(street):
+                queries = street_queries(street)
+                first_items = []
+                matched_at = 0
+                for matched_at, q in enumerate(queries):
                     # Порівнюємо з оригінальною OSM-вулицею (token-set + тип),
                     # а query лише підбирає кандидатів (порядок слів тощо).
-                    dtek_streets = pick_streets(api.streets(q), street)
+                    first_items = api.streets(q)
+                    dtek_streets = pick_streets(first_items, street)
                     if dtek_streets:
                         break
             except BlockedError:
@@ -591,29 +624,24 @@ def main():
                     append_checkpoint(args.checkpoint, street, house, None, args.retry_notfound)
                     processed += 1
                 continue
+            alternative_streets = None
             for house in houses:
                 if args.time_budget and time.monotonic() - started >= args.time_budget:
                     break
                 if args.limit and processed >= args.limit:
                     break
-                group = None
                 try:
-                    for dtek_street in dtek_streets:
-                        sid = int(dtek_street["id"])
-                        dtek_house = None
-                        seen_ids = set()
-                        for q in house_queries(house):
-                            items = api.houses(sid, q)
-                            fresh = [x for x in items if x.get("id") not in seen_ids]
-                            seen_ids.update(x.get("id") for x in items)
-                            dtek_house = pick_house(fresh, house)
-                            if dtek_house:
-                                break
-                        if not dtek_house:
-                            continue
-                        group = api.group(sid, int(dtek_house["id"]))
-                        if group:
-                            break
+                    group = resolve_house_group(api, dtek_streets, house)
+                    if not group:
+                        if alternative_streets is None:
+                            exact = {item['id']: item for item in exact_street_matches(first_items, street)}
+                            for query in queries[matched_at + 1:]:
+                                for item in exact_street_matches(api.streets(query), street):
+                                    exact[item['id']] = item
+                            initial_ids = {item.get('id') for item in dtek_streets}
+                            alternative_streets = [item for sid, item in exact.items()
+                                                   if sid not in initial_ids] if len(exact) == 1 else []
+                        group = resolve_house_group(api, alternative_streets, house)
                 except BlockedError:
                     blocked = True
                     break

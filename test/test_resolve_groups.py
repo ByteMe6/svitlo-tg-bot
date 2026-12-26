@@ -87,5 +87,49 @@ class NumberedStreetTest(unittest.TestCase):
             self.assertEqual(result['pending'], 0)
 
 
+class ExactAlternativeStreetTest(unittest.TestCase):
+    def run_search(self, ambiguous):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'result.json'
+            argv = ['resolve-groups.py', '--checkpoint', str(Path(directory) / 'state.jsonl'),
+                    '--out', str(output)]
+
+            def streets(query):
+                if query == 'лесі українки':
+                    return [{'id': 1, 'value': 'вул. Українки'}]
+                result = [{'id': 2, 'value': 'вул. Українки Лесі'}]
+                if ambiguous:
+                    result.append({'id': 3, 'value': 'вул. Українки Лесі'})
+                return result
+
+            def houses(street_id, query):
+                return [{'id': 8, 'value': '23'}] if street_id == 2 else []
+
+            with patch('sys.argv', argv), \
+                 patch.object(resolver, 'load_addresses', return_value=[('вулиця Лесі Українки', '23')]), \
+                 patch.object(resolver.Api, 'streets', side_effect=streets), \
+                 patch.object(resolver.Api, 'houses', side_effect=houses), \
+                 patch.object(resolver.Api, 'group', return_value='5.1'):
+                resolver.main()
+            return json.loads(output.read_text(encoding='utf-8'))
+
+    def test_finds_a_unique_full_name_after_the_first_candidate_misses(self):
+        result = self.run_search(ambiguous=False)
+        self.assertEqual(result['addresses'], {'вулиця Лесі Українки': {'23': '5.1'}})
+
+    def test_skips_alternative_when_exact_names_have_multiple_ids(self):
+        result = self.run_search(ambiguous=True)
+        self.assertEqual(result['addresses'], {})
+        self.assertEqual(result['notFound'], 1)
+
+    def test_exact_match_requires_equal_name_and_type(self):
+        items = [
+            {'id': 1, 'value': 'вул. Українки'},
+            {'id': 2, 'value': 'вул. Українки Лесі'},
+            {'id': 3, 'value': 'пров. Українки Лесі'},
+        ]
+        self.assertEqual([x['id'] for x in resolver.exact_street_matches(items, 'вулиця Лесі Українки')], [2])
+
+
 if __name__ == '__main__':
     unittest.main()
