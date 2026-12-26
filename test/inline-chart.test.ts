@@ -70,8 +70,9 @@ describe('inline-картинка графіка', () => {
   it('серверна перевірка декодує фактичну HTTP-відповідь', async () => {
     const run = promisify(execFile);
     const { stdout } = await run(process.execPath, ['scripts/check-inline-chart.mjs'], {
-      env: { ...process.env, INLINE_CHART_ORIGIN: base },
+      env: { ...process.env, INLINE_CHART_ORIGIN: base, WEBAPP_BASE_URL: base },
     });
-    expect(stdout).toContain('Inline JPEG complete: 1080x');
+    expect(stdout).toContain('Inline local JPEG complete: 1080x');
+    expect(stdout).toContain('Inline public JPEG complete: 1080x');
   });
 });
