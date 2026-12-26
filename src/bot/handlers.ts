@@ -1,8 +1,4 @@
-// Екрани бота, етапи 4 і 7 (ТЗ §4–§6, §8, §9, §9.15–9.17): меню, графіки,
-// адреси, FSM, /status, /deviations, /share, /queues, deep-link'и §5.1,
-// inline-режим §6.7, групи §6.8. FSM — через users.state_json (без
-// @grammyjs FSM). Усі відповіді без звуку (§4.2.3); один екран = ≤2
-// повідомлення (§4.2.1); у групах — лише команди зі списку §6.8.
+// Обробники команд, повідомлень і кнопок бота. Стан зберігається в users.state_json.
 
 import {
   InlineKeyboard,
@@ -71,10 +67,8 @@ import {
   listDeviations,
   type DeviationRow,
 } from '../storage/deviations.js';
-// Рішення №4.6: сусідські звіти «А у вас?».
 import { askNeighborsIfConfirmed, estimateActualOutageMinutes } from '../notify/reports.js';
 import { insertReport, loadReportsForStats } from '../storage/reports.js';
-// Рішення №5.1: довідка зі вкладками.
 import {
   helpScreen,
   HELP_CB_MAIN,
@@ -146,7 +140,7 @@ export type BotDeps = {
   config: Config;
   schedules: ScheduleService;
   repairs?: import('../sources/zoe-repairs.js').RepairsCache;
-  /** Задача №3.3: спільний кешований довідник ДТЕК (inline). */
+  /** Спільний кешований довідник ДТЕК для inline-пошуку. */
   kyivDirectory?: KyivDirectory;
 };
 
@@ -159,17 +153,17 @@ type BotState =
   | { mode: 'feedback' }
   /** §5.1: deep-link payload, що чекає на вибір мови (§9.0). */
   | { mode: 'lang'; payload: string }
-  /** Етап 14 (kyiv): вибір вулиці з кількох збігів ДТЕК. */
+  /** Вибір вулиці з кількох збігів ДТЕК. */
   | { mode: 'kyivStreetPick'; streets: KyivAddressItem[]; pendingHouse?: string }
-  /** Етап 14 (kyiv): очікуємо номер будинку на обраній вулиці. */
+  /** Очікуємо номер будинку на обраній вулиці. */
   | { mode: 'kyivHouse'; streetId: number; street: string }
-  /** Етап 14 (kyiv): вибір будинку з кількох збігів ДТЕК. */
+  /** Вибір будинку з кількох збігів ДТЕК. */
   | { mode: 'kyivHousePick'; streetId: number; street: string; houses: KyivAddressItem[] }
   | null;
 
 const INDEX_TTL_MS = 5 * 60_000;
 
-/** Таймаут запитів до API ДТЕК «Київські електромережі» (Етап 14). */
+/** Таймаут запитів до API ДТЕК «Київські електромережі». */
 const KYIV_TIMEOUT_MS = 10_000;
 
 /** Усі 12 черг ГПВ (§2.1) — для перевірки payload/аргументів. */
@@ -223,9 +217,9 @@ export function dedupeKnownGroups(raw: Record<string, KnownGroup>): Record<strin
 
 export function registerHandlers(bot: Bot, deps: BotDeps): void {
   const { pool, config, schedules, repairs } = deps;
-  /** Етап 14: київський режим — адреси через API Yasno/ДТЕК, без сітки черг. */
+  /** Адреси через API Yasno/ДТЕК без сітки черг. */
   const kyivMode = config.ADDRESS_MODE === 'kyiv';
-  // Задача №3.3: довідник ДТЕК для inline (спільний з API; фолбек — свій).
+  // За відсутності спільного довідника створюємо окремий для inline-пошуку.
   const kyivDirectory =
     deps.kyivDirectory ??
     (kyivMode ? new KyivDirectory({ timeoutMs: KYIV_TIMEOUT_MS }) : null);
@@ -2718,7 +2712,7 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
       return;
     }
 
-    // Етап 11: канал — поки заглушка.
+    // Підтримка кнопки зі старих повідомлень.
     if (data === 'stub:channel') {
       await answer();
       await reply(ctx, t.NOT_READY);

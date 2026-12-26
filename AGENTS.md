@@ -23,8 +23,8 @@ npm run build                         # production-збірка
 
 - Локально `npx` може довго висіти — використовувати `./node_modules/.bin/…` напряму
   або `npm run typecheck|test|build` (скрипти в package.json).
-- CI: GitHub Actions (`.github/workflows/ci.yml`) — лише **ubuntu-latest та
-  windows-latest** (без macOS), ті ж три кроки.
+- CI: GitHub Actions (`.github/workflows/ci.yml`) — **ubuntu-latest**,
+  ті ж три кроки.
 
 ## Деплой (live-сервер)
 

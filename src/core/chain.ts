@@ -68,17 +68,14 @@ export type ChainRunnerOpts = {
   timeoutMs: number;
   /** Викликається на кожному успіху з новими графіками. */
   onSuccess: (result: ChainSuccess) => void | Promise<void>;
-  /** Інтервал між спробами, мс (базовий; у «гаряче вікно» менший — етап 5). */
+  /** Інтервал між успішними опитуваннями, мс. */
   baseIntervalMs: number;
   sleep?: (ms: number) => Promise<void>;
   /** Поточна дата 'YYYY-MM-DD' (Europe/Kyiv); за замовчуванням dateKyiv(). */
   todayProvider?: () => string;
 };
 
-/**
- * Singleton-планувальник опитування (етап 5 розширить: гаряче вікно, jitter,
- * фіналізація дня). Тут — цикл «опитати → backoff при збоях» з подією onSuccess.
- */
+/** Опитує джерела та збільшує інтервал після помилок. */
 export class ChainRunner {
   private failures = 0;
   private stopped = false;

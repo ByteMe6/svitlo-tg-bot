@@ -45,7 +45,6 @@ import {
   formatDateHuman,
   currentStatus,
 } from '../bot/format.js';
-// Етап 7: каталог текстів обираємо за мовою користувача (users.lang).
 import * as T from '../bot/texts.js';
 import { getT } from '../bot/locale.js';
 import { renderKyivStatusCard } from './channel-image.js';
@@ -79,9 +78,9 @@ export type WatcherDeps = {
   pool: Pool;
   bot: Bot;
   sources: Source[];
-  /** Етап 14: у kyiv-режимі ЗОЕ-ремонтів немає — сервіс не передається. */
+  /** У режимі Києва сервіс ремонтів ЗОЕ не використовується. */
   repairs?: RepairsCache;
-  /** Етап 14: київський режим — черги-ключі Yasno замість 12 ЗОЕ. */
+  /** У режимі Києва використовуються групи Yasno. */
   kyivMode?: boolean;
   httpTimeoutMs: number;
   baseIntervalMs: number;

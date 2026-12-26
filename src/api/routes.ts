@@ -1,6 +1,4 @@
-// HTTP API мінізастосунка (ТЗ §13). Роутери монжуються в src/server.ts після
-// auth-міделвеара; тут — лише бізнес-логіка ендпоінтів. Помилки завжди
-// у форматі {error:{code,message}} (ТЗ §13).
+// HTTP API мінізастосунка. Помилки мають формат {error:{code,message}}.
 
 import { Router, type Request, type Response } from 'express';
 import type { Pool } from 'pg';
@@ -42,9 +40,9 @@ export type ApiDeps = {
   supportUrl?: string;
   /** URL стилю тайлів для «Карти» (ТЗ §11.2, MAP_STYLE_URL). */
   mapStyleUrl?: string;
-  /** Етап 14: київський режим — адреси/черги через API Yasno/ДТЕК. */
+  /** Пошук адрес і черг через API Yasno/ДТЕК. */
   kyivMode?: boolean;
-  /** Задача №3.3: спільний кешований довідник ДТЕК (з index.ts). */
+  /** Спільний кешований довідник ДТЕК. */
   kyivDirectory?: KyivDirectory;
 };
 
@@ -56,7 +54,7 @@ export const LABEL_MAX = 32;
 /** Дані застаріли, якщо оновлення графіка було більше години тому (§14.2). */
 const STALE_AFTER_MS = 60 * 60 * 1000;
 
-/** Етап 14: таймаут запитів до довідника ДТЕК «Київські електромережі». */
+/** Таймаут запитів до довідника ДТЕК «Київські електромережі». */
 const KYIV_TIMEOUT_MS = 10_000;
 
 export function apiError(code: string, message: string, status = 400) {
@@ -156,7 +154,7 @@ function countByQueueStatus(
 
 export function createApiRouter(deps: ApiDeps): Router {
   const { pool, schedules } = deps;
-  /** Етап 14: київський режим — пошук адрес через API Yasno/ДТЕК. */
+  /** Пошук адрес через API Yasno/ДТЕК у режимі Києва. */
   const kyivMode = deps.kyivMode === true;
   // Задача 4.7: один кешований довідник ДТЕК на процес (TTL 5 хв) — ним
   // користуються і пошук адрес, і нові «мапні» ендпоінти за адресами.

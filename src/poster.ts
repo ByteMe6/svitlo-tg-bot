@@ -1,17 +1,8 @@
-// Етап 10 (ТЗ §11.3): «Оголошення для під'їзду» — публічна SSR-сторінка
-// GET /poster/ з аркушем A4 та QR-кодом. Уся логика тут чиста (парсинг
-// параметрів, QR-payload, рендер HTML) — тестується офлайн; express-роутери
-// монтуються в src/server.ts.
-//
-// QR генерується сервером як SVG (пакет qrcode, корекція помилок M,
-// чорний на прозорому) і кешується за payload'ом: унікальних payload'ів
-// мало (12 черг + 'poster' + їх комбінації), а SVG дороге генерувати.
+// Параметри сторінки оголошення та кешування SVG QR-кодів.
 
 import QRCode from 'qrcode';
 import { isKyivGroupKey, isQueueId, type QueueId } from './model/types.js';
 
-// Тексти й HTML-шаблон постера vinesteno в окремий модуль (Етап 14 —
-// брендування під Київ: Yasno/ДТЕК); тут лишається чиста логика параметрів і QR.
 export { escapeHtml, renderPosterPage, type PosterPageOptions } from './poster-texts.js';
 
 /** ТЗ §11.3: адреса в параметрі `a` — до 80 символів. */
@@ -26,12 +17,8 @@ export type PosterParams = {
 };
 
 /**
- * ТЗ §11.3: `?a=<адреса>&q=5.2&q=6.1` — `q` повторюваний. Приймає
- * URLSearchParams (express передає те саме в req.query; тут — суто
- * query-рядок, щоб функція була чистою і тестованою).
- *
- * Етап 14 (kyiv): `kyiv=true` — додатково приймаємо ключі Yasno
- * ('1.1'…'60.1'); у ЗОЕ-режимі вони лишаються невалідними.
+ * Параметр `q` можна повторювати або розділяти комами.
+ * У режимі Києва також приймаються ключі груп Yasno.
  */
 export function normalizePosterParams(sp: URLSearchParams, kyiv = false): PosterParams {
   const rawA = (sp.get('a') ?? '').trim();

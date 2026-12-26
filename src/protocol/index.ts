@@ -62,7 +62,7 @@ export type QueueTransfer = {
   newExact: boolean;
 };
 
-/** Контракт сповіщень (ТЗ §1.1). Реалізація через Telegram — етап 4. */
+/** Надсилання сповіщень про перенесення адрес між чергами. */
 export interface Notifier {
   notifyQueueTransfers(transfers: QueueTransfer[]): Promise<void>;
 }
