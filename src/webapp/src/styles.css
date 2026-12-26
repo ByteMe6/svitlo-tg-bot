@@ -1042,6 +1042,8 @@ body {
   font-weight: 600;
 }
 
+.map-status.unknown { color: #94a3b8; font-weight: 600; }
+
 .map-house-hours {
   display: flex;
   flex-wrap: wrap;
@@ -1387,6 +1389,31 @@ body {
 
 .map-live .map-legend .legend-off {
   color: #fca5a5;
+}
+
+.map-live .map-legend .legend-unknown { color: #cbd5e1; }
+
+.map-cluster-icon { background: transparent; border: 0; }
+.map-cluster {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 2px solid rgba(255, 255, 255, .85);
+  border-radius: 50%;
+  box-shadow: 0 2px 8px #0009;
+  box-sizing: border-box;
+}
+.map-cluster b {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #161a20;
+  color: white;
+  font-size: 11px;
+  line-height: 1;
 }
 
 /* Зум Leaflet — під пошуком праворуч */

@@ -102,6 +102,8 @@ export type Dict = {
   mapHousesCount: (n: string) => string; // «22 будинки»
   mapLegendOn: string; // «🟢 зі світлом»
   mapLegendOff: string; // «🔴 без світла»
+  mapLegendUnknown: string;
+  mapStatusUnknown: string;
   mapGeoError: string; // «Не вдалося визначити координати вулиці»
   // Усі черги
   allQueuesTitle: string; // «Усі черги, сьогодні»
@@ -218,6 +220,8 @@ export const uk: Dict = {
   mapHousesCount: (n) => `${n} будинки`,
   mapLegendOn: '🟢 зі світлом',
   mapLegendOff: '🔴 без світла',
+  mapLegendUnknown: '⚪ немає даних',
+  mapStatusUnknown: 'немає даних',
   mapGeoError: 'Не вдалося визначити координати вулиці на карті',
   allQueuesTitle: 'Усі черги, сьогодні',
   tomorrowNoneHead:
@@ -332,6 +336,8 @@ export const ru: Dict = {
   mapHousesCount: (n) => `${n} дома`,
   mapLegendOn: '🟢 со светом',
   mapLegendOff: '🔴 без света',
+  mapLegendUnknown: '⚪ нет данных',
+  mapStatusUnknown: 'нет данных',
   mapGeoError: 'Не удалось определить координаты улицы на карте',
   allQueuesTitle: 'Все очереди, сегодня',
   tomorrowNoneHead:

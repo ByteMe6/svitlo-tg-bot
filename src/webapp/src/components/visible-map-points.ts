@@ -21,7 +21,7 @@ export function visibleMapPoints<T extends MapPoint>(
     ) continue;
     if (point.id === selectedId) {
       selected = point;
-    } else if (point.group && visible.length < limit) {
+    } else if (visible.length < limit) {
       visible.push(point);
     }
   }

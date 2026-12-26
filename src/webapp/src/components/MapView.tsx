@@ -22,6 +22,7 @@ import { getDict, type Lang } from '../i18n';
 import { hapticSelection, hapticNotify, webApp } from '../tg';
 import { hhmmToMin, minToHhmm, kyivMinuteOfDay } from '../time';
 import { visibleMapPoints } from './visible-map-points';
+import { clusterMapPoints, groupStatus, type PowerStatus } from './map-clusters';
 
 /** Швидкість програвання: крок 5 хв кожні 150 мс. */
 const PLAY_TICK_MS = 150;
@@ -31,10 +32,10 @@ const SEARCH_DEBOUNCE_MS = 250;
 /** Центр Києва за замовчуванням (Хрещатик). */
 const KYIV_CENTER: [number, number] = [50.4501, 30.5234];
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/dark';
-/** Максимум тайлів, що вантажимо на один вид (захист від «все місто» на min zoom). */
-const MAX_TILES_PER_VIEW = 80;
 /** Максимум маркерів на полотні (решта відсікається, щоб не гальмував WebView). */
 const MAX_MARKERS = 12000;
+const CLUSTER_MAX_ZOOM = 13;
+const CLUSTER_CELL_SIZE = 56;
 
 type Meta = {
   version: string;
@@ -88,13 +89,6 @@ function hasValidCoordinates(lat: number, lng: number): boolean {
   );
 }
 
-function outageAt(ranges: TimeRange[], minute: number): boolean {
-  for (const r of ranges) {
-    if (minute >= hhmmToMin(r.start) && minute < hhmmToMin(r.end)) return true;
-  }
-  return false;
-}
-
 function currentOutageEnd(ranges: TimeRange[], minute: number): string | null {
   for (const r of ranges) {
     if (minute >= hhmmToMin(r.start) && minute < hhmmToMin(r.end)) return r.end;
@@ -135,7 +129,6 @@ export default function MapView({ lang, botUsername }: Props) {
   const seqRef = useRef(0);
   const metaRef = useRef<Meta | null>(null);
   const pointsRef = useRef<Map<string, MapPoint>>(new Map());
-  const tileCacheRef = useRef<Map<string, TilePayload>>(new Map());
   const tilesLoadedRef = useRef<Set<string>>(new Set());
   const tilesInFlightRef = useRef<Set<string>>(new Set());
 
@@ -143,6 +136,10 @@ export default function MapView({ lang, botUsername }: Props) {
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
   const rendererRef = useRef<L.Canvas | null>(null);
+  const renderedRef = useRef<Array<
+    | { kind: 'point'; marker: L.CircleMarker; point: MapPoint; selected: boolean; color: string }
+    | { kind: 'cluster'; marker: L.Marker; points: MapPoint[]; styleKey: string }
+  >>([]);
 
   // --- Leaflet: ініціалізація один раз ----------------------------------------
   useEffect(() => {
@@ -200,6 +197,7 @@ export default function MapView({ lang, botUsername }: Props) {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       setSchedule((await r.json()) as ScheduleData);
     } catch {
+      setSchedule(null);
       setLoadError(true);
     }
   }, []);
@@ -247,17 +245,15 @@ export default function MapView({ lang, botUsername }: Props) {
       }
     }
     wanted.sort((a, b2) => a.dist - b2.dist);
-    const lack = wanted
-      .slice(0, MAX_TILES_PER_VIEW)
-      .filter(({ tx, ty }) => !tilesLoadedRef.current.has(`${tx}:${ty}`));
+    const lack = wanted.filter(({ tx, ty }) => !tilesLoadedRef.current.has(`${tx}:${ty}`));
     if (lack.length === 0) return;
 
     setLoadingTiles(true);
     const metaVersion = m.version;
     const CONC = 6;
     let idx = 0;
-    let changed = false;
-    const newly: MapPoint[] = [];
+    let pendingPoints = false;
+    let lastUpdate = Date.now();
     async function worker(): Promise<void> {
       for (;;) {
         const i = idx++;
@@ -270,7 +266,6 @@ export default function MapView({ lang, botUsername }: Props) {
           const r = await fetch(`/api/map/tile/${tx}/${ty}?v=${encodeURIComponent(metaVersion)}`);
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           const tile = (await r.json()) as TilePayload;
-          tileCacheRef.current.set(key, tile);
           for (const h of tile.houses) {
             const street = tile.streets[h[0]] ?? '';
             const group = h[4] >= 0 ? (tile.groups[h[4]] ?? '') : '';
@@ -285,10 +280,14 @@ export default function MapView({ lang, botUsername }: Props) {
               group,
             };
             pointsRef.current.set(id, p);
-            newly.push(p);
+            pendingPoints = true;
           }
           tilesLoadedRef.current.add(key);
-          changed = true;
+          if (pendingPoints && Date.now() - lastUpdate >= 500) {
+            pendingPoints = false;
+            lastUpdate = Date.now();
+            setPointsVersion((v) => v + 1);
+          }
         } catch {
           /* тайл спробуємо ще раз при наступному русі карти */
         } finally {
@@ -297,7 +296,7 @@ export default function MapView({ lang, botUsername }: Props) {
       }
     }
     await Promise.all(Array.from({ length: CONC }, () => worker()));
-    if (changed && newly.length > 0) setPointsVersion((v) => v + 1);
+    if (pendingPoints) setPointsVersion((v) => v + 1);
     setLoadingTiles(false);
   }, []);
 
@@ -336,10 +335,7 @@ export default function MapView({ lang, botUsername }: Props) {
   }, [playing]);
 
   const minute = viewMin ?? nowMin;
-  // Під час «програвання дня» перефарбовуємо мапу рідше (крок 15 хв), щоб
-  // не перемальовувати тисячі маркерів 6 разів на секунду; картка будинку
-  // при цьому оновлюється плавно (кожні 5 хв).
-  const mapMinute = playing ? Math.floor(minute / 15) * 15 : minute;
+  const mapMinute = minute;
 
   // --- пошук (локальний снімок, без ДТЕК) -------------------------------------
   useEffect(() => {
@@ -405,8 +401,8 @@ export default function MapView({ lang, botUsername }: Props) {
 
   const statusOf = useCallback(
     (group: string, min: number): { cls: 'out' | 'power' | 'unknown'; text: string; hint: string } => {
-      if (!group) {
-        return { cls: 'unknown', text: `⚪ ${d.mapQueueUnknown}`, hint: '' };
+      if (groupStatus(group, schedule?.date ? schedule.ranges : null, min) === 'unknown') {
+        return { cls: 'unknown', text: `⚪ ${d.mapStatusUnknown}`, hint: '' };
       }
       const ranges = rangesOf(group);
       const end = currentOutageEnd(ranges, min);
@@ -423,7 +419,7 @@ export default function MapView({ lang, botUsername }: Props) {
       }
       return { cls: 'power', text: `🟢 ${d.lightIs}`, hint: d.lightAllDay };
     },
-    [d, rangesOf],
+    [d, rangesOf, schedule],
   );
 
   const openWhy = useCallback((): void => {
@@ -462,34 +458,26 @@ export default function MapView({ lang, botUsername }: Props) {
     window.location.href = url.toString();
   }, []);
 
-  // --- маркери на карті (Canvas-рендерер, статус на обраній хвилині) -----------
+  // Групи перебудовуються при русі карти, кольори оновлюються окремо.
   useEffect(() => {
     const map = mapRef.current;
     const layer = layerRef.current;
     const renderer = rendererRef.current;
     if (!map || !layer || !renderer) return;
     layer.clearLayers();
+    renderedRef.current = [];
     if (points.size === 0) return;
     const zoom = map.getZoom();
     const radius = zoom >= 16 ? 7 : zoom >= 14 ? 5.5 : zoom >= 12 ? 4 : 3;
     const bounds = map.getBounds().pad(0.1);
-    const visible = visibleMapPoints(
-      points.values(),
-      (lat, lng) => bounds.contains([lat, lng]),
-      selected?.id,
-      MAX_MARKERS,
-    );
-    for (const p of visible) {
+    const addPoint = (p: MapPoint) => {
       const isSel = selected?.id === p.id;
-      const ranges = p.group ? rangesOf(p.group) : [];
-      const cls = outageAt(ranges, mapMinute) ? 'out' : 'power';
-      const color = !p.group ? '#94a3b8' : cls === 'out' ? '#ef4444' : '#22c55e';
       const marker = L.circleMarker([p.lat, p.lng], {
         renderer,
         radius: isSel ? radius + 4 : radius,
-        color: isSel ? '#ffd166' : color,
+        color: isSel ? '#ffd166' : '#94a3b8',
         weight: isSel ? 3 : 1,
-        fillColor: color,
+        fillColor: '#94a3b8',
         fillOpacity: 0.9,
       });
       marker.on('click', () => {
@@ -499,8 +487,70 @@ export default function MapView({ lang, botUsername }: Props) {
         setPlaying(false);
       });
       marker.addTo(layer);
+      renderedRef.current.push({ kind: 'point', marker, point: p, selected: isSel, color: '' });
+    };
+    if (zoom <= CLUSTER_MAX_ZOOM) {
+      const clusters = clusterMapPoints(
+        points.values(),
+        (lat, lng) => bounds.contains([lat, lng]),
+        (lat, lng) => map.project([lat, lng], zoom),
+        CLUSTER_CELL_SIZE,
+      );
+      for (const cluster of clusters) {
+        if (cluster.points.length === 1) {
+          addPoint(cluster.points[0]!);
+          continue;
+        }
+        const marker = L.marker([cluster.lat, cluster.lng], {
+          icon: L.divIcon({ className: 'map-cluster-icon', html: '', iconSize: [44, 44] }),
+        });
+        marker.on('click', () => {
+          hapticSelection();
+          map.setView([cluster.lat, cluster.lng], Math.min(map.getMaxZoom(), zoom + 2));
+        });
+        marker.addTo(layer);
+        renderedRef.current.push({ kind: 'cluster', marker, points: cluster.points, styleKey: '' });
+      }
+    } else {
+      const visible = visibleMapPoints(points.values(), (lat, lng) => bounds.contains([lat, lng]), selected?.id, MAX_MARKERS);
+      for (const p of visible) addPoint(p);
     }
-  }, [points, mapMinute, selected, rangesOf, viewportVersion]);
+  }, [points, selected, viewportVersion]);
+
+  useEffect(() => {
+    const ranges = schedule?.date ? schedule.ranges : null;
+    const colors = { power: '#22c55e', out: '#ef4444', unknown: '#94a3b8' };
+    const statuses = new Map<string, PowerStatus>();
+    const statusFor = (group: string): PowerStatus => {
+      let status = statuses.get(group);
+      if (!status) {
+        status = groupStatus(group, ranges, mapMinute);
+        statuses.set(group, status);
+      }
+      return status;
+    };
+    for (const item of renderedRef.current) {
+      if (item.kind === 'point') {
+        const color = colors[statusFor(item.point.group)];
+        if (color !== item.color) {
+          item.marker.setStyle({ color: item.selected ? '#ffd166' : color, fillColor: color });
+          item.color = color;
+        }
+      } else {
+        const counts = { power: 0, out: 0, unknown: 0 };
+        for (const point of item.points) counts[statusFor(point.group)]++;
+        const styleKey = `${counts.power}:${counts.out}:${counts.unknown}`;
+        if (styleKey === item.styleKey) continue;
+        const total = item.points.length;
+        const green = counts.power / total * 100;
+        const red = (counts.power + counts.out) / total * 100;
+        const html = `<span class="map-cluster" style="background:conic-gradient(${colors.power} 0 ${green}%,${colors.out} ${green}% ${red}%,${colors.unknown} ${red}% 100%)"><b>${total}</b></span>`;
+        item.marker.setIcon(L.divIcon({ className: 'map-cluster-icon', html, iconSize: [44, 44], iconAnchor: [22, 22] }));
+        item.marker.bindTooltip(`${d.mapLegendOn}: ${counts.power} · ${d.mapLegendOff}: ${counts.out} · ${d.mapLegendUnknown}: ${counts.unknown}`);
+        item.styleKey = styleKey;
+      }
+    }
+  }, [points, selected, viewportVersion, schedule, mapMinute, d]);
 
   const selectedStatus = selected ? statusOf(selected.group, minute) : null;
   const selectedRanges = selected?.group ? rangesOf(selected.group) : [];
@@ -542,6 +592,7 @@ export default function MapView({ lang, botUsername }: Props) {
       <div className="map-legend" aria-hidden="true">
         <span className="legend-on">{d.mapLegendOn}</span>
         <span className="legend-off">{d.mapLegendOff}</span>
+        <span className="legend-unknown">{d.mapLegendUnknown}</span>
       </div>
 
       <div className="kyiv-body kyiv-sheet">
@@ -580,7 +631,7 @@ export default function MapView({ lang, botUsername }: Props) {
             </div>
             {selectedStatus.hint && <div className="kyiv-house-hint">{selectedStatus.hint}</div>}
 
-            {selected.group && (
+            {selected.group && selectedStatus.cls !== 'unknown' && (
               <>
                 <div className="kyiv-timeline-wrap">
                   <div className="kyiv-timeline-title">{d.mapTimeline}</div>

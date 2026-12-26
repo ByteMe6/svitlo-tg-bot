@@ -22,6 +22,6 @@ describe('visibleMapPoints', () => {
     expect(visibleMapPoints(points, () => true, 'selected', 1).map((point) => point.id))
       .toEqual(['selected']);
     expect(visibleMapPoints(points, () => true, undefined, 2).map((point) => point.id))
-      .toEqual(['known']);
+      .toEqual(['known', 'unknown']);
   });
 });
