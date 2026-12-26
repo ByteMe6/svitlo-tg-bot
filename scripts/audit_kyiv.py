@@ -6,6 +6,7 @@ import argparse
 import importlib.util
 import json
 import random
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -24,7 +25,9 @@ def sample_missing(addresses, known, shard, shards, limit):
 def diagnose(api, street, house):
     nearby_streets = []
     matches = []
-    for query in resolver.street_queries(street):
+    queries = resolver.street_queries(street)
+    matched_at = 0
+    for index, query in enumerate(queries):
         items = api.streets(query)
         for item in items[:4]:
             value = str(item.get('value', ''))
@@ -32,6 +35,7 @@ def diagnose(api, street, house):
                 nearby_streets.append(value)
         matches = resolver.pick_streets(items, street)
         if matches:
+            matched_at = index
             break
     if not matches:
         return 'street', {'street': street, 'house': house, 'candidates': nearby_streets[:5]}
@@ -55,6 +59,35 @@ def diagnose(api, street, house):
                 if api.group(sid, int(match_house['id'])):
                     return 'resolved', {'street': street, 'house': house}
                 break
+
+    # Ширший запит лише шукає кандидатів: номер усе одно звіряється точно.
+    base_match = re.match(r'^\d+', resolver.norm_house(house))
+    base_query = base_match.group(0) if base_match else ''
+    original_queries = resolver.house_queries(house)
+    if base_query and base_query not in original_queries:
+        for match in matches:
+            sid = int(match['id'])
+            hit = resolver.pick_house(api.houses(sid, base_query), house)
+            if hit and api.group(sid, int(hit['id'])):
+                return 'house_alias', {'street': street, 'house': house, 'directory_house': str(hit['value'])}
+
+    # Інші допустимі вулиці могли не потрапити в першу відповідь API.
+    seen_streets = {item.get('id') for item in matches}
+    for query in queries[matched_at + 1:]:
+        for match in resolver.pick_streets(api.streets(query), street):
+            sid = int(match['id'])
+            if sid in seen_streets:
+                continue
+            seen_streets.add(sid)
+            extra_queries = list(original_queries)
+            if base_query and base_query not in extra_queries:
+                extra_queries.append(base_query)
+            for house_query in extra_queries:
+                hit = resolver.pick_house(api.houses(sid, house_query), house)
+                if hit and api.group(sid, int(hit['id'])):
+                    return 'street_alias', {'street': street, 'house': house,
+                                            'directory_street': str(match['value']),
+                                            'directory_house': str(hit['value'])}
     if not has_house:
         return 'house', {'street': street, 'house': house, 'candidates': nearby_houses[:5]}
     return 'group', {'street': street, 'house': house}

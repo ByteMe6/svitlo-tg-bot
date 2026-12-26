@@ -112,9 +112,9 @@ def norm_house(s: str) -> str:
     out = re.sub(r"(корпус|корп|кор)", "к", out)
     # Дефіс перед літерою (13-А → 13а) прибираємо, а перед цифрою
     # (4 к1-10, де це номер приміщення/діапазон) лишаємо.
-    out = re.sub(r"-(?=[а-яa-z])", "", out)
+    out = re.sub(r"-(?=[а-яіїєґa-z])", "", out)
     # 4/к1 → 4к1; 12/А → 12а, але дріб 1/2 лишаємо 1/2
-    out = re.sub(r"/(?=[а-яa-zк])", "", out)
+    out = re.sub(r"/(?=[а-яіїєґa-z])", "", out)
     return out
 
 
@@ -214,7 +214,7 @@ def house_queries(h: str):
         m = re.match(r"^(\d+)(к.*)$", a)
         if m:
             add(f"{m.group(1)}/{m.group(2)}")
-    if re.match(r"^\d+[а-яa-z]$", compact):
+    if re.match(r"^\d+[а-яіїєґa-z]$", compact):
         add(compact[:-1] + "-" + compact[-1].upper())
     return out
 

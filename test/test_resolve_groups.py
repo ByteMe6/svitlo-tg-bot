@@ -32,6 +32,13 @@ class ResolveGroupsFailureTest(unittest.TestCase):
 
 
 class NumberedStreetTest(unittest.TestCase):
+    def test_ukrainian_house_letters_and_distinct_numbers(self):
+        self.assertEqual(resolver.norm_house('9-Є'), resolver.norm_house('9/Є'))
+        self.assertEqual(resolver.norm_house('86-І'), resolver.norm_house('86І'))
+        self.assertNotEqual(resolver.norm_house('9-Є'), resolver.norm_house('9-А'))
+        self.assertNotEqual(resolver.norm_house('9-10'), resolver.norm_house('910'))
+        self.assertIn('9-Є', resolver.house_queries('9є'))
+
     def test_queries_cover_number_after_street_type_is_removed(self):
         queries = resolver.street_queries('105-та Садова вулиця')
         self.assertIn('Садова 105'.lower(), queries)

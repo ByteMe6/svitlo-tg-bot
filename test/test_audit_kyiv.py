@@ -39,6 +39,32 @@ class AuditKyivTest(unittest.TestCase):
         self.assertEqual(set(flattened), set(addresses) - known.keys())
         self.assertEqual(samples[0], audit.sample_missing(addresses, known, 0, 4, 15))
 
+    def test_broad_house_query_still_requires_an_exact_normalized_match(self):
+        class BroadApi(FakeApi):
+            def houses(self, street_id, query):
+                return [{'id': 8, 'value': '12/А'}] if query == '12' else []
+
+        category, example = audit.diagnose(BroadApi(), 'Тестова вулиця', '12-А')
+        self.assertEqual(category, 'house_alias')
+        self.assertEqual(example['directory_house'], '12/А')
+
+        class WrongNumber(BroadApi):
+            def houses(self, street_id, query):
+                return [{'id': 8, 'value': '120/А'}] if query == '12' else []
+
+        self.assertEqual(audit.diagnose(WrongNumber(), 'Тестова вулиця', '12-А')[0], 'house')
+
+    def test_checks_other_valid_streets_from_later_queries(self):
+        class AlternativeStreet(FakeApi):
+            def streets(self, query):
+                sid = 7 if query == 'тестова' else 9
+                return [{'id': sid, 'value': 'вул. Тестова'}]
+
+            def houses(self, street_id, query):
+                return [{'id': 8, 'value': '12'}] if street_id == 9 else []
+
+        self.assertEqual(audit.diagnose(AlternativeStreet(), 'Тестова вулиця', '12')[0], 'street_alias')
+
 
 if __name__ == '__main__':
     unittest.main()
