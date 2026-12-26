@@ -1,5 +1,7 @@
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import type { Server } from 'node:http';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { inlineChartUrl } from '../src/bot/inline-chart.js';
@@ -63,5 +65,13 @@ describe('inline-картинка графіка', () => {
       expect(body.equals(bodies[0]!)).toBe(true);
       expect(body.subarray(-2).toString('hex')).toBe('ffd9');
     }
+  });
+
+  it('серверна перевірка декодує фактичну HTTP-відповідь', async () => {
+    const run = promisify(execFile);
+    const { stdout } = await run(process.execPath, ['scripts/check-inline-chart.mjs'], {
+      env: { ...process.env, INLINE_CHART_ORIGIN: base },
+    });
+    expect(stdout).toContain('Inline JPEG complete: 1080x');
   });
 });

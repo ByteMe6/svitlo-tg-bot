@@ -49,9 +49,9 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           trap 'rm -f ~/.ssh/deploy_key' EXIT
           set +e
-          tar -C /tmp -cf - kyiv-import-bundle.mjs -C "$GITHUB_WORKSPACE" scripts/kyiv-map-import-remote.sh data/kyiv-groups.json | \
+          tar -C /tmp -cf - kyiv-import-bundle.mjs -C "$GITHUB_WORKSPACE" scripts/kyiv-map-import-remote.sh scripts/check-inline-chart.mjs data/kyiv-groups.json | \
             ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -i ~/.ssh/deploy_key "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            'set -e; tmp=$(mktemp -d); trap '\''rm -rf "$tmp"'\'' EXIT; tar -xf - -C "$tmp"; bash "$tmp/scripts/kyiv-map-import-remote.sh" "$tmp/kyiv-import-bundle.mjs" "$tmp/data/kyiv-groups.json"' > /tmp/import-output 2>&1
+            'set -e; tmp=$(mktemp -d); trap '\''rm -rf "$tmp"'\'' EXIT; tar -xf - -C "$tmp"; bash "$tmp/scripts/kyiv-map-import-remote.sh" "$tmp/kyiv-import-bundle.mjs" "$tmp/data/kyiv-groups.json" "$tmp/scripts/check-inline-chart.mjs"' > /tmp/import-output 2>&1
           status=$?
           set -e
           if [ "$status" -ne 0 ]; then
@@ -59,6 +59,8 @@ jobs:
             printf '::error::Import failed (exit %s, stage %s)\n' "$status" "${reason:-SSH}"
             exit "$status"
           fi
-          grep -E 'Імпорт завершено|Снімок карти' /tmp/import-output | while IFS= read -r line; do
+          grep -E 'Імпорт завершено|Снімок карти|::notice::Inline|::warning::Inline' /tmp/import-output | while IFS= read -r line; do
+            line=${line#::notice::}
+            if [[ $line == ::warning::* ]]; then printf '%s\n' "$line"; continue; fi
             printf '::notice::%s\n' "$line"
           done
