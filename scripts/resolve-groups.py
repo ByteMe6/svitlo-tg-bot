@@ -175,15 +175,16 @@ def street_queries(street: str):
                 add(" ".join(core))
                 add(" ".join(reversed(core)))
 
-    # Числові форми: OSM «105-та Садова» ↔ DTEK «Садова 105», «Садова 105-а».
-    m = re.match(r"^(\d+)-(?:ша|та|тя|га|ма|й|ий)\s+(.+)$", raw, re.I)
+    # Прибираємо тип вулиці до розбору числових форм: в OSM він часто в кінці.
+    # OSM «105-та Садова вулиця» ↔ DTEK «Садова 105».
+    m = re.match(r"^(\d+)-(?:ша|та|тя|га|ма|й|ий|а)\s+(.+)$", base, re.I)
     if m:
         num, rest = m.group(1), norm_street(m.group(2))
         if rest:
             for cand in (f"{rest} {num}", f"{rest} {num}-а", f"{num}-а {rest}", f"{num}-й {rest}"):
                 add(cand)
     # «Садова 2-га» → «Садова 2», «2-а Садова»
-    m2 = re.match(r"^(.+?)\s+(\d+)-(?:ша|та|тя|га|ма|й|ий)$", raw, re.I)
+    m2 = re.match(r"^(.+?)\s+(\d+)-(?:ша|та|тя|га|ма|й|ий|а)$", base, re.I)
     if m2:
         rest, num = norm_street(m2.group(1)), m2.group(2)
         if rest:
@@ -218,6 +219,12 @@ def house_queries(h: str):
     return out
 
 
+def street_match_tokens(street: str):
+    """Числові суфікси не змінюють номер: 105-та, 105-а і 105-й → 105."""
+    tokens = norm_street(street).split()
+    return [re.sub(r"^(\d+)-(?:а|ша|та|тя|га|ма|й|ий)$", r"\1", token) for token in tokens]
+
+
 def pick_streets(items, osm_street: str):
     """Правдоподібні DTEK-кандидати для OSM-вулиці (до 3, найкращі перші).
 
@@ -231,7 +238,8 @@ def pick_streets(items, osm_street: str):
     if not target:
         return []
     t_type = street_type(osm_street)
-    tt = collections.Counter(target.split())
+    tt = collections.Counter(street_match_tokens(osm_street))
+    target_numbers = {token for token in tt if token.isdigit()}
     target_len = sum(tt.values())
     scored = []
     for idx, it in enumerate(items):
@@ -242,7 +250,10 @@ def pick_streets(items, osm_street: str):
         c_type = street_type(value)
         if t_type and c_type and t_type != c_type:
             continue
-        ct = collections.Counter(cand.split())
+        ct = collections.Counter(street_match_tokens(value))
+        candidate_numbers = {token for token in ct if token.isdigit()}
+        if target_numbers != candidate_numbers:
+            continue
         cand_len = sum(ct.values())
         if cand == target or ct == tt:
             base = 100
