@@ -55,7 +55,32 @@ jobs:
           if [ "${LIMIT}" != "0" ]; then ARGS="${ARGS} --limit ${LIMIT}"; fi
           python3 scripts/resolve-groups.py ${ARGS}
 
+      - name: Report shard progress
+        if: always()
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          shard = os.environ['SHARD']
+          path = Path(os.environ['RUNNER_TEMP']) / f'state-{shard}' / f'shard-{shard}.json'
+          if not path.exists():
+              print(f'::warning::shard={shard} result unavailable')
+          else:
+              result = json.loads(path.read_text(encoding='utf-8'))
+              existing = json.loads(Path('data/kyiv-groups.json').read_text(encoding='utf-8'))
+              added = sum(
+                  1 for street, houses in result['addresses'].items()
+                  for house in houses if house not in existing.get(street, {})
+              )
+              print(f"::notice::shard={shard} total={result['total']} resolved={result['resolved']} "
+                    f"not_found={result['notFound']} pending={result['pending']} new={added}")
+          PY
+
       - name: Upload shard result
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: shard-${{ matrix.shard }}
@@ -84,11 +109,13 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import glob, gzip, json, datetime, os
+          import glob, gzip, json, datetime, os, zlib
           existing = {}
           if os.path.exists('data/kyiv-groups.json'):
               existing = json.load(open('data/kyiv-groups.json', encoding='utf-8'))
           merged = {}
+          reported_shards = set()
+          pending = 0
           for st, houses in existing.items():
               if isinstance(houses, dict):
                   merged.setdefault(st, {}).update(houses)
@@ -98,28 +125,37 @@ jobs:
               except Exception as e:
                   print(f"skip {p}: {e}")
                   continue
+              shard = int(os.path.basename(p).removeprefix('shard-').removesuffix('.json'))
+              reported_shards.add(shard)
+              pending += int(d.get('pending', 0))
               for st, houses in d.get('addresses', {}).items():
                   merged.setdefault(st, {}).update(houses)
           for st in list(merged):
               merged[st] = dict(sorted(merged[st].items()))
           merged = dict(sorted(merged.items()))
           with gzip.open('data/kyiv-addresses-city.json.gz', 'rt', encoding='utf-8') as f:
-              total = len({(str(a[0]), str(a[1])) for a in json.load(f)})
+              city = {(str(a[0]), str(a[1])) for a in json.load(f)}
+          total = len(city)
           resolved = sum(len(h) for h in merged.values())
-          not_found = max(0, total - resolved)
+          pending += sum(
+              1 for street, house in city
+              if zlib.crc32(street.encode('utf-8')) % 8 not in reported_shards
+              and house not in merged.get(street, {})
+          )
+          not_found = max(0, total - resolved - pending)
           out = {
               'generatedAt': datetime.datetime.now(datetime.timezone.utc).isoformat(),
               'total': total,
               'resolved': resolved,
               'notFound': not_found,
-              'pending': 0,
+              'pending': pending,
               'addresses': merged,
           }
           with open('/tmp/kyiv-groups.json', 'w', encoding='utf-8') as f:
               json.dump(out, f, ensure_ascii=False, indent=1)
           with open('data/kyiv-groups.json', 'w', encoding='utf-8') as f:
               json.dump(merged, f, ensure_ascii=False, indent=1)
-          print(f"merged: total={total} resolved={resolved} notFound={not_found} streets={len(merged)}")
+          print(f"merged: total={total} resolved={resolved} notFound={not_found} pending={pending} streets={len(merged)}")
           PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

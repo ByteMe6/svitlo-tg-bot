@@ -553,6 +553,7 @@ def main():
     processed = 0
     found = 0
     blocked = False
+    failed = False
 
     try:
         for street, houses in by_street.items():
@@ -621,14 +622,17 @@ def main():
                 break
     except Exception as e:  # не губимо прогрес через несподівану помилку
         print(f"помилка: {e}", flush=True)
+        failed = True
 
     payload = write_output(args.out, addresses, done)
-    status = "BLOCKED" if blocked else "OK"
+    status = "BLOCKED" if blocked else "ERROR" if failed else "OK"
     print(
         f"готово ({status}): оброблено за запуск {processed}, знайдено {found}; "
         f"у шарді resolved={payload['resolved']} notFound={payload['notFound']} pending={payload['pending']}",
         flush=True,
     )
+    if blocked or failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

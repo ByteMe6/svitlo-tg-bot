@@ -26,6 +26,9 @@ jobs:
       - name: Tests
         run: npm test
 
+      - name: Resolver tests
+        run: python3 -m unittest discover -s test -p 'test_*.py'
+
       - name: Build
         run: npm run build
   deploy:

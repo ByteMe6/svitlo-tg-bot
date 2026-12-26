@@ -1268,6 +1268,8 @@ export const MORE_DEVELOPER_TEXT = `👨‍💻 <b>Разработчик — @S
 перед отключением, сообщает, что именно изменилось в графике, держит
 закреплённый статус «есть свет или нет» и показывает карту отключений.
 
+График для Запорожья: <a href="https://t.me/CheckEnergyZPBot">@CheckEnergyZPBot</a>, сайт <a href="https://checkenergy.zp.ua">checkenergy.zp.ua</a>.
+
 Вопросы и предложения — @Samedy_y 🤝`;
 /** Донат звёздами: сумма в кнопке. */
 export const DONATE_STARS = [25, 50, 100, 250];

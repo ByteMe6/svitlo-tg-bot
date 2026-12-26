@@ -17,6 +17,7 @@ import {
   settingsKb,
 } from '../src/bot/keyboards.js';
 import * as T from '../src/bot/texts.js';
+import * as RU from '../src/bot/texts-ru.js';
 
 type KbBtn = { text: string; callback_data?: string; url?: string };
 type KbShape = { inline_keyboard: KbBtn[][] };
@@ -199,6 +200,13 @@ describe('«☰ Ще» → розробник', () => {
     const withoutTags = T.MORE_DEVELOPER_TEXT.replace(/<\/?[a-z]+(\s[^>]*)?>/g, '');
     expect(withoutTags).not.toContain('<');
     expect(withoutTags).not.toContain('>');
+  });
+
+  it('український і російський екрани містять посилання на графік Запоріжжя', () => {
+    for (const text of [T.MORE_DEVELOPER_TEXT, RU.MORE_DEVELOPER_TEXT]) {
+      expect(text).toContain('href="https://t.me/CheckEnergyZPBot"');
+      expect(text).toContain('href="https://checkenergy.zp.ua"');
+    }
   });
 });
 
