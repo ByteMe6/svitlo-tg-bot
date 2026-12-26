@@ -35,7 +35,8 @@ const STYLE_URL = 'https://tiles.openfreemap.org/styles/dark';
 /** Максимум маркерів на полотні (решта відсікається, щоб не гальмував WebView). */
 const MAX_MARKERS = 12000;
 const CLUSTER_MAX_ZOOM = 13;
-const CLUSTER_CELL_SIZE = 56;
+const CLUSTER_CELL_SIZE = 48;
+const CLUSTER_ICON_SIZE = 36;
 
 type Meta = {
   version: string;
@@ -502,7 +503,7 @@ export default function MapView({ lang, botUsername }: Props) {
           continue;
         }
         const marker = L.marker([cluster.lat, cluster.lng], {
-          icon: L.divIcon({ className: 'map-cluster-icon', html: '', iconSize: [44, 44] }),
+          icon: L.divIcon({ className: 'map-cluster-icon', html: '', iconSize: [CLUSTER_ICON_SIZE, CLUSTER_ICON_SIZE] }),
         });
         marker.on('click', () => {
           hapticSelection();
@@ -544,8 +545,9 @@ export default function MapView({ lang, botUsername }: Props) {
         const total = item.points.length;
         const green = counts.power / total * 100;
         const red = (counts.power + counts.out) / total * 100;
-        const html = `<span class="map-cluster" style="background:conic-gradient(${colors.power} 0 ${green}%,${colors.out} ${green}% ${red}%,${colors.unknown} ${red}% 100%)"><b>${total}</b></span>`;
-        item.marker.setIcon(L.divIcon({ className: 'map-cluster-icon', html, iconSize: [44, 44], iconAnchor: [22, 22] }));
+        const label = total < 1000 ? String(total) : `${(total / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+        const html = `<span class="map-cluster" style="background:conic-gradient(#52c78a 0 ${green}%,#f17478 ${green}% ${red}%,#84909d ${red}% 100%)"><b>${label}</b></span>`;
+        item.marker.setIcon(L.divIcon({ className: 'map-cluster-icon', html, iconSize: [CLUSTER_ICON_SIZE, CLUSTER_ICON_SIZE], iconAnchor: [CLUSTER_ICON_SIZE / 2, CLUSTER_ICON_SIZE / 2] }));
         item.marker.bindTooltip(`${d.mapLegendOn}: ${counts.power} · ${d.mapLegendOff}: ${counts.out} · ${d.mapLegendUnknown}: ${counts.unknown}`);
         item.styleKey = styleKey;
       }

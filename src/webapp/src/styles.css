@@ -1397,11 +1397,11 @@ body {
 .map-cluster {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  border: 2px solid rgba(255, 255, 255, .85);
+  width: 36px;
+  height: 36px;
+  border: 1px solid rgba(255, 255, 255, .16);
   border-radius: 50%;
-  box-shadow: 0 2px 8px #0009;
+  box-shadow: 0 2px 8px #0008;
   box-sizing: border-box;
 }
 .map-cluster b {
@@ -1410,9 +1410,10 @@ body {
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: #161a20;
-  color: white;
-  font-size: 11px;
+  background: #1a1d23;
+  color: #f6f7f9;
+  font-size: 12px;
+  font-weight: 650;
   line-height: 1;
 }
 
