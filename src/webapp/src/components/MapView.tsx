@@ -34,7 +34,7 @@ const KYIV_CENTER: [number, number] = [50.4501, 30.5234];
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/dark';
 /** Максимум маркерів на полотні (решта відсікається, щоб не гальмував WebView). */
 const MAX_MARKERS = 12000;
-const CLUSTER_MAX_ZOOM = 13;
+const CLUSTER_MAX_ZOOM = 11;
 const CLUSTER_CELL_SIZE = 48;
 const CLUSTER_ICON_SIZE = 36;
 
