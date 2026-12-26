@@ -1,0 +1,32 @@
+name: Import Kyiv map groups
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['Resolve Kyiv address groups']
+    types: [completed]
+
+jobs:
+  import:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+    steps:
+      - name: Import the current address groups
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          trap 'rm -f ~/.ssh/deploy_key' EXIT
+          ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -i ~/.ssh/deploy_key "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            'set -e; cd ~/svitlo-zp-bot; git pull --ff-only; test -x ./node_modules/.bin/tsx; ./node_modules/.bin/tsx scripts/kyiv-map-build.ts --import-groups data/kyiv-groups.json --stats' | tee /tmp/import-output
+          grep -E 'Імпорт завершено|Снімок карти' /tmp/import-output | while IFS= read -r line; do
+            printf '::notice::%s\n' "$line"
+          done

@@ -20,16 +20,19 @@ import { Pool } from 'pg';
 import { createGunzip } from 'node:zlib';
 import { createReadStream, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
+import { createKyivGroupLookup } from '../src/storage/kyiv-map-match.js';
 import { fetchKyivGroup, fetchKyivHouses, fetchKyivStreets, kyivGroupKey } from '../src/sources/kyiv-yasno.js';
 import { tileOf } from '../src/storage/kyiv-map.js';
 
-const PG = {
-  host: process.env.PGHOST ?? '127.0.0.1',
-  port: Number(process.env.PGPORT ?? 5433),
-  user: process.env.PGUSER ?? 'svitlo',
-  password: process.env.PGPASSWORD ?? 'svitlo',
-  database: process.env.PGDATABASE ?? 'svitlo',
-};
+function pgConfig() {
+  return {
+    host: process.env.PGHOST ?? '127.0.0.1',
+    port: Number(process.env.PGPORT ?? 5433),
+    user: process.env.PGUSER ?? 'svitlo',
+    password: process.env.PGPASSWORD ?? 'svitlo',
+    database: process.env.PGDATABASE ?? 'svitlo',
+  };
+}
 const HTTP_TIMEOUT = 15_000;
 const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
@@ -80,14 +83,6 @@ function normStreet(s: string): string {
 
 function normHouse(s: string): string {
   return s.toLowerCase().replace(/\s+/g, '').replace(/[’'`]/g, '');
-}
-
-/** Нормалізація будинку як у scripts/resolve-groups.py (імпорт словника). */
-function normHouseKey(s: string): string {
-  return s
-    .toLowerCase()
-    .replace(/[’'`]/g, '')
-    .replace(/[\s\-–—.,]+/g, '');
 }
 
 /** Назва для показу: прибираємо зайві пробіли, лишаємо як в OSM. */
@@ -489,7 +484,7 @@ async function resolveAddresses(pool: Pool, limit: number | null): Promise<void>
 /**
  * Імпорт готового словника {street:{house:group}} (data/kyiv-groups.json або
  * map-groups:kyiv-groups.json) у kyiv_address: оновлюємо лише адреси без
- * групи, за нормалізованими (street, house) як у resolve-groups.py.
+ * групи, за нормалізованими (street, house) з урахуванням типу вулиці.
  * Не звертається до мережі ДТЕК — корисно після прогонів GitHub Actions.
  */
 async function importGroups(pool: Pool, file: string): Promise<void> {
@@ -500,16 +495,8 @@ async function importGroups(pool: Pool, file: string): Promise<void> {
     raw && typeof raw.addresses === 'object' && raw.addresses !== null
       ? raw.addresses
       : (raw as unknown as Record<string, Record<string, string>>);
-  const dict = new Map<string, string>();
-  for (const [street, houses] of Object.entries(addrs ?? {})) {
-    if (!houses || typeof houses !== 'object') continue;
-    for (const [house, group] of Object.entries(houses)) {
-      if (typeof group === 'string' && group) {
-        dict.set(`${normStreet(street)}|${normHouseKey(house)}`, group);
-      }
-    }
-  }
-  console.log(`Імпорт словника: ${dict.size} нормалізованих адрес із ${file}`);
+  const lookupGroup = createKyivGroupLookup(addrs ?? {});
+  console.log(`Імпорт словника з ${file}`);
   const { rows } = await pool.query(
     `SELECT osm_key, street, house FROM kyiv_address WHERE group_key = '' ORDER BY osm_key`,
   );
@@ -517,7 +504,7 @@ async function importGroups(pool: Pool, file: string): Promise<void> {
   const keys: string[] = [];
   const groups: string[] = [];
   for (const r of todo) {
-    const g = dict.get(`${normStreet(r.street)}|${normHouseKey(r.house)}`);
+    const g = lookupGroup(r.street, r.house);
     if (g) {
       keys.push(r.osm_key);
       groups.push(g);
@@ -575,7 +562,7 @@ async function main(): Promise<void> {
   const limitIdx = args.indexOf('--limit');
   const limit = limitIdx >= 0 ? Number(args[limitIdx + 1]) : null;
 
-  const pool = new Pool(PG);
+  const pool = new Pool(pgConfig());
   try {
     if (doOsm) await ingestOsm(pool);
     if (osmFile) await ingestOsmFile(pool, osmFile);
