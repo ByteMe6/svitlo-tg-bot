@@ -14,6 +14,29 @@ jobs:
       group: deploy-prod
       cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Build the import script
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          ./node_modules/.bin/esbuild scripts/kyiv-map-build.ts --bundle --platform=node --format=esm --packages=external --outfile=/tmp/kyiv-import-body.mjs
+          cat > /tmp/kyiv-import-bundle.mjs <<'JS'
+          {
+            const url = new URL(process.env.DATABASE_URL);
+            process.env.PGHOST = url.hostname;
+            process.env.PGPORT = url.port || '5432';
+            process.env.PGUSER = decodeURIComponent(url.username);
+            process.env.PGPASSWORD = decodeURIComponent(url.password);
+            process.env.PGDATABASE = decodeURIComponent(url.pathname.slice(1));
+          }
+          JS
+          cat /tmp/kyiv-import-body.mjs >> /tmp/kyiv-import-bundle.mjs
       - name: Import the current address groups
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -26,8 +49,9 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           trap 'rm -f ~/.ssh/deploy_key' EXIT
           set +e
-          ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -i ~/.ssh/deploy_key "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            'cd ~/svitlo-zp-bot || { echo SVITLO_IMPORT_DIRECTORY; exit 11; }; git pull --ff-only || { echo SVITLO_IMPORT_GIT; exit 12; }; test -x ./node_modules/.bin/tsx || { echo SVITLO_IMPORT_TSX; exit 13; }; ./node_modules/.bin/tsx scripts/kyiv-map-build.ts --import-groups data/kyiv-groups.json --stats || { echo SVITLO_IMPORT_DATABASE_OR_SCRIPT; exit 14; }' > /tmp/import-output 2>&1
+          tar -C /tmp -cf - kyiv-import-bundle.mjs -C "$GITHUB_WORKSPACE" scripts/kyiv-map-import-remote.sh data/kyiv-groups.json | \
+            ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -i ~/.ssh/deploy_key "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            'set -e; tmp=$(mktemp -d); trap '\''rm -rf "$tmp"'\'' EXIT; tar -xf - -C "$tmp"; bash "$tmp/scripts/kyiv-map-import-remote.sh" "$tmp/kyiv-import-bundle.mjs" "$tmp/data/kyiv-groups.json"' > /tmp/import-output 2>&1
           status=$?
           set -e
           if [ "$status" -ne 0 ]; then
