@@ -13,6 +13,7 @@ import type { Config } from '../config.js';
 import { fingerprintRanges, type QueueId, type DaySchedule } from '../model/types.js';
 import { KyivDirectory } from '../sources/kyiv-directory.js';
 import { parseKyivInlineQuery, pickBestHouse } from './kyiv-inline.js';
+import { inlineChartUrl } from './inline-chart.js';
 import {
   fetchKyivGroup,
   fetchKyivHouses,
@@ -2758,7 +2759,10 @@ export function registerHandlers(bot: Bot, deps: BotDeps): void {
     }): void => {
       const kb = new InlineKeyboard().url(opts.btn, opts.openUrl);
       if (withPhoto && opts.queue) {
-        const photoUrl = `${chartBase}/api/inline-chart/${encodeURIComponent(opts.queue)}.jpg?lang=${lang}&v=${encodeURIComponent(`${day?.date ?? ''}-${updated ?? ''}`)}`;
+        const photoUrl = inlineChartUrl(
+          chartBase, opts.queue, lang, day?.date ?? '', updated,
+          day?.ranges[opts.queue] ?? [],
+        );
         results.push(
           InlineQueryResultBuilder.photo(opts.id, photoUrl, {
             title: opts.title,
