@@ -25,8 +25,16 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           trap 'rm -f ~/.ssh/deploy_key' EXIT
+          set +e
           ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -i ~/.ssh/deploy_key "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            'set -e; cd ~/svitlo-zp-bot; git pull --ff-only; test -x ./node_modules/.bin/tsx; ./node_modules/.bin/tsx scripts/kyiv-map-build.ts --import-groups data/kyiv-groups.json --stats' | tee /tmp/import-output
+            'cd ~/svitlo-zp-bot || { echo SVITLO_IMPORT_DIRECTORY; exit 11; }; git pull --ff-only || { echo SVITLO_IMPORT_GIT; exit 12; }; test -x ./node_modules/.bin/tsx || { echo SVITLO_IMPORT_TSX; exit 13; }; ./node_modules/.bin/tsx scripts/kyiv-map-build.ts --import-groups data/kyiv-groups.json --stats || { echo SVITLO_IMPORT_DATABASE_OR_SCRIPT; exit 14; }' > /tmp/import-output 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            reason=$(grep -oE 'SVITLO_IMPORT_[A-Z_]+' /tmp/import-output | tail -1 || true)
+            printf '::error::Import failed (exit %s, stage %s)\n' "$status" "${reason:-SSH}"
+            exit "$status"
+          fi
           grep -E 'Імпорт завершено|Снімок карти' /tmp/import-output | while IFS= read -r line; do
             printf '::notice::%s\n' "$line"
           done
